@@ -3,7 +3,7 @@ import { Check, Plus, Trash2 } from 'lucide-react';
 import { evaluateAmount } from '../utils/amountExpression';
 import { todayIsoDate, toIsoDate } from '../utils/formatDate';
 import { memberColor } from '../utils/memberColor';
-import { fillRemainingEqually, itemizedShares, matchCustomSharesToTotal, validateCustomShares } from '../utils/splitShares';
+import { fillRemainingEqually, itemizedShares, sumCustomShares, validateCustomShares } from '../utils/splitShares';
 import { getPayers } from '../utils/tableTransactions';
 import { cardClass, fieldClass, primaryButton, secondaryButton } from '../utils/uiClasses';
 import DateField from './DateField';
@@ -105,7 +105,6 @@ const ExpenseForm = forwardRef(function ExpenseForm({
     (total, value) => total + (evaluateAmount(value) || 0), 0
   );
   const parsedAmount = evaluateAmount(amount);
-  const customAmountTotal = payerMode === 'single' ? parsedAmount : multiplePayersTotal;
   const editing = Boolean(expense);
 
   const toggleSplitMember = (member) => {
@@ -325,19 +324,22 @@ const ExpenseForm = forwardRef(function ExpenseForm({
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-[#334155]">Custom shares</p>
-                <button
-                  type="button"
-                  className={secondaryButton}
-                  onClick={() => {
-                    try {
-                      setCustomShares(matchCustomSharesToTotal(customAmountTotal, splitWith, customShares, evaluateAmount));
-                    } catch (error) {
-                      window.alert(error.message);
-                    }
-                  }}
-                >
-                  Match total{Number.isFinite(customAmountTotal) && customAmountTotal > 0 ? ` · ${formatAmount(customAmountTotal)}` : ''}
-                </button>
+                {payerMode === 'single' && (
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    onClick={() => {
+                      try {
+                        const customTotal = sumCustomShares(splitWith, customShares, evaluateAmount);
+                        setAmount(customTotal.toFixed(2));
+                      } catch (error) {
+                        window.alert(error.message);
+                      }
+                    }}
+                  >
+                    Make total
+                  </button>
+                )}
               </div>
               {splitWith.map((name) => (
                 <label key={name} className="flex items-center justify-between gap-2 text-sm">

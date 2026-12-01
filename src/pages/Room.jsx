@@ -116,6 +116,7 @@ export default function Room() {
   const [editingExpenseId, setEditingExpenseId] = useState(null);
   const [expenseFormOpen, setExpenseFormOpen] = useState(false);
   const [transferDraft, setTransferDraft] = useState(null);
+  const [membersOpen, setMembersOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [undoToast, setUndoToast] = useState(null);
 
@@ -874,7 +875,7 @@ export default function Room() {
         theme={theme}
         setTheme={setTheme}
       />
-      <div className="mx-auto flex w-full max-w-[1600px] flex-1">
+      <div className="mx-auto flex w-full max-w-[1600px] flex-1 lg:pl-[212px]">
         <RoomNavigation
           theme={theme}
           setTheme={setTheme}
@@ -882,6 +883,8 @@ export default function Room() {
           savingCurrency={savingCurrency}
           onCurrencyChange={changeCurrency}
           onOpenActivity={() => setActivityOpen(true)}
+          onOpenMembers={() => setMembersOpen((open) => !open)}
+          membersOpen={membersOpen}
         />
         <main className="min-w-0 flex-1 space-y-4 px-3 py-4 pb-24 sm:px-5 sm:py-5 lg:space-y-5 lg:px-7 lg:py-6 lg:pb-10">
           {saveError && (
@@ -893,7 +896,7 @@ export default function Room() {
             expenses={expenses}
             totalPaid={financials.totalPaid}
             totalShare={financials.totalShare}
-            memberSettlementProgress={financials.memberSettlementProgress}
+            netCashFlow={financials.netCashFlow}
             colors={colors}
             currentUser={currentUser}
             settlements={financials.settlements}
@@ -905,6 +908,7 @@ export default function Room() {
             onCurrencyChange={changeCurrency}
             onOpenActivity={() => setActivityOpen(true)}
           />
+          <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(360px,0.85fr)] xl:items-start">
           <TransactionList
             roomName={room.name}
             currency={room.currency || 'PHP'}
@@ -965,7 +969,11 @@ export default function Room() {
             memberPaymentDetails={room.memberPaymentDetails || {}}
             onSavePaymentDetails={handleSavePaymentDetails}
             colorNotice={colorNotice}
+            membersOpen={membersOpen}
+            onOpenMembers={() => setMembersOpen(true)}
+            onCloseMembers={() => setMembersOpen(false)}
           />
+          </div>
         </main>
       </div>
       <SettlementModal

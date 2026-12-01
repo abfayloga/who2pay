@@ -3,7 +3,7 @@ import { Activity, ArrowLeftRight, Check, PieChart, Plus, Receipt, Trash2, X } f
 import { CURRENCIES } from '../utils/currency';
 import { MEMBER_PALETTE, memberColor } from '../utils/memberColor';
 import { cardClass, fieldClass, primaryButton, secondaryButton } from '../utils/uiClasses';
-import { CardHeading, MemberTag } from './roomUi';
+import { CardHeading, MemberTag, ModalFrame } from './roomUi';
 
 function RepaymentRow({ suggestion, currentUser, formatAmount, onOpen, onSettle, locked }) {
   const incoming = suggestion.to === currentUser;
@@ -40,9 +40,9 @@ export function GroupSummary({
   expenses,
   colors,
   currentUser,
+  netCashFlow,
   totalPaid,
   totalShare,
-  memberSettlementProgress,
   savingCurrency,
   onCurrencyChange,
   onOpenActivity,
@@ -59,7 +59,6 @@ export function GroupSummary({
     name,
     spent: Number(totalPaid[name]) || 0,
     share: Number(totalShare[name]) || 0,
-    progress: memberSettlementProgress[name] || { settledAmount: 0, totalAmount: 0, percentage: 0 },
   })).sort((first, second) => second.spent - first.spent || first.name.localeCompare(second.name));
   const maximumMetric = Math.max(
     1,
@@ -104,7 +103,7 @@ export function GroupSummary({
             value={currency || 'PHP'}
             onChange={(event) => onCurrencyChange(event.target.value)}
             disabled={savingCurrency}
-            className="max-w-[94px] rounded-lg border border-[#e5e7eb] bg-white px-2 py-1.5 text-xs font-medium text-[#334155] disabled:opacity-50 lg:hidden"
+            className="room-currency-select max-w-[94px] rounded-lg border border-[#e5e7eb] bg-white px-2 py-1 text-[10px] font-medium text-[#334155] disabled:opacity-50 lg:hidden"
           >
             {CURRENCIES.map(({ code }) => <option key={code} value={code}>{code}</option>)}
           </select>
@@ -115,14 +114,14 @@ export function GroupSummary({
       </header>
       <div className="space-y-4 p-4 sm:space-y-5 sm:p-5">
         <div className="grid grid-cols-2 gap-3">
-          <section className="min-w-0 rounded-2xl bg-[#faf9f6] p-3 shadow-sm sm:p-4" aria-label="Your total share">
+          <section className="overview-metric-panel min-w-0 rounded-2xl bg-[#faf9f6] p-3 shadow-sm sm:p-4" aria-label="Your total share">
             <h3 className="text-[10px] font-semibold uppercase tracking-wide text-[#64748b]">Your total share</h3>
             <p className="mt-1 truncate text-lg font-bold tracking-tight tabular-nums text-[#0f172a] sm:text-2xl">{formatAmount(currentUserShare)}</p>
             <span className="mt-2 inline-flex max-w-full items-center rounded-full bg-[#e5f4ed] px-2.5 py-1 text-[10px] font-semibold text-[#17694f] sm:text-xs">
               Paid {formatAmount(currentUserSpent)}
             </span>
           </section>
-          <section className="min-w-0 rounded-2xl bg-[#faf9f6] p-3 shadow-sm sm:p-4" aria-label="Total group expenses">
+          <section className="overview-metric-panel min-w-0 rounded-2xl bg-[#faf9f6] p-3 shadow-sm sm:p-4" aria-label="Total group expenses">
             <h3 className="text-[10px] font-semibold uppercase tracking-wide text-[#64748b]">Total group expenses</h3>
             <p className="mt-1 truncate text-lg font-bold tracking-tight tabular-nums text-[#0f172a] sm:text-2xl">{formatAmount(totalExpenses)}</p>
             <span className="mt-2 inline-flex rounded-full bg-[#e5f4ed] px-2.5 py-1 text-[10px] font-semibold text-[#17694f] sm:text-xs">
@@ -134,14 +133,19 @@ export function GroupSummary({
         <section aria-label="Member spending and settlement progress">
           <h3 className="mb-3 text-sm font-semibold text-[#0f172a]">Spent vs. share</h3>
           <div className="space-y-3">
-            {chartRows.map(({ name, spent, share, progress }, index) => {
+            {chartRows.map(({ name, spent, share }, index) => {
               const spentWidth = `${Math.min(100, (spent / maximumMetric) * 100)}%`;
               const sharePosition = `${Math.min(100, (share / maximumMetric) * 100)}%`;
-              const differenceStart = Math.min(spent, share);
-              const differenceWidth = Math.abs(share - spent);
-              const settledWidth = `${Math.min(100, (differenceWidth / maximumMetric) * progress.percentage)}%`;
-              const settledPosition = `${Math.min(100, (differenceStart / maximumMetric) * 100)}%`;
-              const exactTooltip = `Spent: ${formatAmount(spent)} · Share: ${formatAmount(share)} · Settled: ${progress.percentage}% (${formatAmount(progress.settledAmount)} / ${formatAmount(progress.totalAmount)})`;
+              const difference = Math.abs(spent - share);
+              const cashFlow = Number(netCashFlow[name]) || 0;
+              const isCreditor = spent > share;
+              const settledAmount = Math.min(difference, Math.max(0, isCreditor ? cashFlow : -cashFlow));
+              const remainingAmount = Math.max(0, difference - settledAmount);
+              const settledStart = isCreditor ? spent - settledAmount : spent;
+              const settledWidth = `${Math.min(100, (settledAmount / maximumMetric) * 100)}%`;
+              const settledPosition = `${Math.min(100, (settledStart / maximumMetric) * 100)}%`;
+              const settlementDirection = isCreditor ? 'received' : 'paid';
+              const exactTooltip = `Spent: ${formatAmount(spent)} · Share: ${formatAmount(share)} · Settled: ${formatAmount(settledAmount)} ${settlementDirection} · ${formatAmount(remainingAmount)} remaining`;
               return (
                 <div
                   key={name}
@@ -157,7 +161,7 @@ export function GroupSummary({
                   <div className="min-w-0">
                     <div className="relative h-2.5 rounded-full bg-[#edf0ee]">
                       <div className="h-full rounded-full" style={{ width: spentWidth, backgroundColor: memberColor(name, colors) }} />
-                      {differenceWidth > 0 && progress.percentage > 0 && (
+                      {difference > 0 && settledAmount > 0 && (
                         <span
                           className="absolute inset-y-0 rounded-full bg-[#10b981]"
                           style={{ left: settledPosition, width: settledWidth }}
@@ -250,6 +254,9 @@ export default function BalancesSidebar({
   memberPaymentDetails,
   onSavePaymentDetails,
   colorNotice,
+  membersOpen,
+  onOpenMembers,
+  onCloseMembers,
 }) {
   const [newMemberName, setNewMemberName] = useState('');
   const [editingColorMember, setEditingColorMember] = useState(null);
@@ -368,19 +375,30 @@ export default function BalancesSidebar({
   };
 
   return (
-    <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+    <div className="min-w-0">
       <section id="balances" className={`${cardClass} scroll-mt-24`}>
         <CardHeading
           title="Balances"
           right={(
-            <button
-              type="button"
-              className={`${primaryButton} !px-3 !py-2 !text-xs`}
-              onClick={() => onOpenTransfer()}
-              disabled={transferLocked || members.length < 2}
-            >
-              Settle Up / Transfer
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onOpenMembers}
+                aria-haspopup="dialog"
+                aria-expanded={membersOpen}
+                className={`${secondaryButton} !px-2 !py-1.5 !text-xs`}
+              >
+                Members ({members.length})
+              </button>
+              <button
+                type="button"
+                className={`${primaryButton} !px-2.5 !py-1.5 !text-xs`}
+                onClick={() => onOpenTransfer()}
+                disabled={transferLocked || members.length < 2}
+              >
+                Settle Up / Transfer
+              </button>
+            </div>
           )}
         />
         <div className="px-3 pt-3 sm:px-4">
@@ -416,9 +434,16 @@ export default function BalancesSidebar({
         </div>
       </section>
 
-      <section id="members" className={`${cardClass} scroll-mt-24`}>
-        <CardHeading title={`Members (${members.length})`} />
-        <div className="p-3 sm:p-4">
+      {membersOpen && (
+        <ModalFrame
+          title={`Members (${members.length})`}
+          titleId="members-dialog-title"
+          titleClassName="text-xs font-bold tracking-tight text-[#0f172a]"
+          onClose={onCloseMembers}
+          closeLabel="Close members"
+          panelClassName="sm:max-w-2xl"
+        >
+        <div id="members" className="pt-3">
           {colorNotice && <p role="status" className="mb-3 rounded-md border border-[#e4dccb] bg-[#faf7ef] px-3 py-2 text-xs text-[#6b5e45]">{colorNotice}</p>}
           <form onSubmit={handleAddMember} className="mb-3 flex gap-2">
             <input
@@ -439,7 +464,7 @@ export default function BalancesSidebar({
               <div key={name} className="rounded-lg border border-[#e6e3dc] bg-white p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
-                    <MemberTag name={name} colors={colors} />
+                    <MemberTag name={name} colors={colors} small />
                     {name === currentUser && <span className="text-xs text-[#64748b]">You</span>}
                   </div>
                   <div className="flex items-center gap-1">
@@ -541,7 +566,8 @@ export default function BalancesSidebar({
             ))}
           </div>
         </div>
-      </section>
+        </ModalFrame>
+      )}
     </div>
   );
 }

@@ -72,7 +72,7 @@ export default function TransactionList({
   const [splitBreakdownExpenseId, setSplitBreakdownExpenseId] = useState(null);
   const [mobileMenuExpenseId, setMobileMenuExpenseId] = useState(null);
   const [participantPopover, setParticipantPopover] = useState(null);
-  const [showSettled, setShowSettled] = useState(false);
+  const [showSettled, setShowSettled] = useState(true);
   const [viewAll, setViewAll] = useState(false);
 
   const isExpenseSettled = (expense) => {
@@ -92,7 +92,7 @@ export default function TransactionList({
     Boolean(endDate),
     Boolean(minimumAmount),
     Boolean(maximumAmount),
-    showSettled,
+    !showSettled,
   ].filter(Boolean).length;
   const hasFilters = Boolean(searchQuery || activeFilterCount);
   const filteredExpenses = sortTransactionsByDate(expenses).filter((expense) => {
@@ -129,7 +129,7 @@ export default function TransactionList({
     setEndDate('');
     setMinimumAmount('');
     setMaximumAmount('');
-    setShowSettled(false);
+    setShowSettled(true);
     setViewAll(false);
   };
 

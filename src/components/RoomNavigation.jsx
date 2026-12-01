@@ -25,6 +25,8 @@ export default function RoomNavigation({
   savingCurrency,
   onCurrencyChange,
   onOpenActivity,
+  onOpenMembers,
+  membersOpen,
 }) {
   const [activeSection, setActiveSection] = useState('overview');
 
@@ -52,24 +54,49 @@ export default function RoomNavigation({
 
   return (
     <>
-      <aside className="sticky top-16 hidden h-[calc(100vh-4rem)] w-[212px] shrink-0 flex-col border-r border-[#e5e7eb] bg-[#f4f4f4] px-3 py-5 lg:flex">
+      <aside
+        className="fixed left-0 top-16 z-20 hidden h-[calc(100vh-4rem)] w-[212px] flex-col border-r border-[#e5e7eb] bg-[#f4f4f4] px-3 py-5 lg:flex"
+        style={{ left: 'max(0px, calc((100vw - 1600px) / 2))' }}
+      >
         <nav aria-label="Room sections" className="space-y-1">
-          {navigationItems.map(({ id, label, Icon }) => (
-            <a
-              key={id}
-              href={`#${id}`}
-              onClick={(event) => navigateTo(event, id)}
-              aria-current={activeSection === id ? 'location' : undefined}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                activeSection === id
-                  ? 'bg-white text-[#0f766e] shadow-sm'
-                  : 'text-[#64748b] hover:bg-white/70 hover:text-[#334155]'
-              }`}
-            >
-              <Icon className="h-[18px] w-[18px]" />
-              {label}
-            </a>
-          ))}
+          {navigationItems.map(({ id, label, Icon }) => {
+            const active = activeSection === id;
+            const className = `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
+              active
+                ? 'bg-white text-[#0f766e] shadow-sm'
+                : 'text-[#64748b] hover:bg-white/70 hover:text-[#334155]'
+            }`;
+            if (id === 'members') {
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setActiveSection(id);
+                    onOpenMembers();
+                  }}
+                  aria-haspopup="dialog"
+                  aria-expanded={membersOpen}
+                  className={`${className} w-full`}
+                >
+                  <Icon className="h-[18px] w-[18px]" />
+                  {label}
+                </button>
+              );
+            }
+            return (
+              <a
+                key={id}
+                href={`#${id}`}
+                onClick={(event) => navigateTo(event, id)}
+                aria-current={active ? 'location' : undefined}
+                className={className}
+              >
+                <Icon className="h-[18px] w-[18px]" />
+                {label}
+              </a>
+            );
+          })}
         </nav>
 
         <div className="mt-auto space-y-4 border-t border-[#e5e7eb] pt-4">
@@ -80,7 +107,7 @@ export default function RoomNavigation({
               value={currency || 'PHP'}
               onChange={(event) => onCurrencyChange(event.target.value)}
               disabled={savingCurrency}
-              className="mt-1.5 w-full rounded-lg border border-[#e5e7eb] bg-white px-2.5 py-2 text-xs font-medium text-[#334155] disabled:opacity-50"
+              className="room-currency-select mt-1.5 w-full rounded-lg border border-[#e5e7eb] bg-white px-2 py-1 text-[10px] font-medium text-[#334155] disabled:opacity-50"
             >
               {CURRENCIES.map(({ code, label }) => <option key={code} value={code}>{label}</option>)}
             </select>
@@ -98,20 +125,42 @@ export default function RoomNavigation({
       </aside>
 
       <nav aria-label="Room sections" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-[#e5e7eb] bg-white/95 px-1 pb-[env(safe-area-inset-bottom)] pt-1.5 shadow-[0_-8px_24px_rgba(15,23,42,0.06)] backdrop-blur lg:hidden">
-        {navigationItems.map(({ id, label, Icon }) => (
-          <a
-            key={id}
-            href={`#${id}`}
-            onClick={(event) => navigateTo(event, id)}
-            aria-current={activeSection === id ? 'location' : undefined}
-            className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-medium transition ${
-              activeSection === id ? 'text-[#0f766e]' : 'text-[#64748b]'
-            }`}
-          >
-            <Icon className="h-[18px] w-[18px]" />
-            {label}
-          </a>
-        ))}
+        {navigationItems.map(({ id, label, Icon }) => {
+          const active = activeSection === id;
+          const className = `flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-medium transition ${
+            active ? 'text-[#0f766e]' : 'text-[#64748b]'
+          }`;
+          if (id === 'members') {
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setActiveSection(id);
+                  onOpenMembers();
+                }}
+                aria-haspopup="dialog"
+                aria-expanded={membersOpen}
+                className={className}
+              >
+                <Icon className="h-[18px] w-[18px]" />
+                {label}
+              </button>
+            );
+          }
+          return (
+            <a
+              key={id}
+              href={`#${id}`}
+              onClick={(event) => navigateTo(event, id)}
+              aria-current={active ? 'location' : undefined}
+              className={className}
+            >
+              <Icon className="h-[18px] w-[18px]" />
+              {label}
+            </a>
+          );
+        })}
       </nav>
     </>
   );

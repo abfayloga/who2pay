@@ -1,4 +1,5 @@
 /* Shared room surfaces use the same cool-gray and charcoal palette in both themes. */
+body { font-size: 14px; }
 html.w2p-dark { color-scheme: dark; background: #0f1312; }
 html.w2p-dark body { background: #0f1312; }
 html.w2p-dark [class~="bg-white"] { background-color: #151a19 !important; }
@@ -6,6 +7,10 @@ html.w2p-dark [class~="bg-white/95"] { background-color: rgb(21 26 25 / 95%) !im
 html.w2p-dark [class~="bg-[#f7f6f3]"],
 html.w2p-dark [class~="bg-[#f4f4f4]"] { background-color: #0f1312 !important; }
 html.w2p-dark [class~="bg-[#faf9f6]"] { background-color: #151a19 !important; }
+html.w2p-dark .overview-metric-panel {
+  background-color: #1b2421 !important;
+  border: 1px solid #26332e;
+}
 html.w2p-dark [class~="bg-[#e5f4ed]"] { background-color: #20352d !important; }
 html.w2p-dark [class~="bg-[#edf0ee]"],
 html.w2p-dark [class~="bg-[#e5e7eb]"] { background-color: #252c29 !important; }
@@ -69,16 +74,16 @@ html.w2p-dark [class~="text-white"] { color: #ffffff !important; }
 html.w2p-dark [class~="bg-[#0f172a]"] { background: #27272a !important; }
 html.w2p-dark :focus-visible { outline-color: #2dd4bf; }
 
-/* Keep the interface to three intentional text scales: compact, standard, and hero. */
+/* Use compact, standard, and hero text sizes consistently across the interface. */
 body [class*="text-[9px]"],
 body [class*="text-[10px]"],
-body [class*="text-[11px]"],
 body [class*="text-[12px]"],
 body [class*="text-[13px]"],
-body [class*="text-xs"] { font-size: 12px !important; }
+body [class*="text-xs"] { font-size: 11px !important; }
+body [class*="text-[11px]"] { font-size: 11px !important; }
 body [class*="text-sm"],
 body [class*="text-base"],
-body [class*="text-lg"] { font-size: 16px !important; }
+body [class*="text-lg"] { font-size: 14px !important; }
 body [class*="text-xl"],
 body [class*="text-2xl"],
 body [class*="text-3xl"],
@@ -87,7 +92,7 @@ body [class*="text-5xl"],
 body [class*="text-6xl"],
 body [class*="text-7xl"],
 body [class*="text-8xl"],
-body [class*="text-9xl"] { font-size: 26px !important; }
+body [class*="text-9xl"] { font-size: 22px !important; }
 
 @keyframes inline-form-appear {
   from { opacity: 0; transform: translateY(-6px); }
@@ -101,12 +106,29 @@ body [class*="text-9xl"] { font-size: 26px !important; }
 }
 
 @media (max-width: 767px) {
-  input, select, textarea { font-size: 16px !important; }
+  body [class*="text-xl"],
+  body [class*="text-2xl"],
+  body [class*="text-3xl"],
+  body [class*="text-4xl"],
+  body [class*="text-5xl"],
+  body [class*="text-6xl"],
+  body [class*="text-7xl"],
+  body [class*="text-8xl"],
+  body [class*="text-9xl"] { font-size: 20px !important; }
+
+  body input[class*="text-"],
+  body select[class*="text-"],
+  body textarea[class*="text-"],
+  body input,
+  body select,
+  body textarea { font-size: 16px !important; }
 }
+
+body select.room-currency-select { font-size: 10px !important; }
 
 #root {
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 /* Dark-mode transaction separators: Tailwind divide-y applies borders to siblings,

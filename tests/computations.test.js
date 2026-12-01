@@ -13,7 +13,7 @@ import {
   fillRemainingEqually,
   getExpenseShares,
   itemizedShares,
-  matchCustomSharesToTotal,
+  sumCustomShares,
   validateCustomShares,
 } from '../src/utils/splitShares.js';
 import { calculateFinancials } from '../src/utils/settlement.js';
@@ -82,37 +82,32 @@ test('fill-remaining equally distributes only the unassigned cents', () => {
   ), /Assigned amounts exceed/);
 });
 
-test('match custom shares to the exact total using expressions and cent-safe adjustments', () => {
-  assert.deepEqual(matchCustomSharesToTotal(
-    10,
+test('make total sums custom share expressions into the transaction amount', () => {
+  assert.equal(sumCustomShares(
+    ['A', 'B'],
+    { A: '50', B: '20' },
+    evaluateAmount,
+  ), 70);
+  assert.equal(sumCustomShares(
     ['A', 'B', 'C'],
-    { A: '3 + 1', B: '2' },
+    { A: '25 + 5', B: '20.005', C: '' },
     evaluateAmount,
-  ), { A: '4.00', B: '2.00', C: '4.00' });
-  assert.deepEqual(matchCustomSharesToTotal(
-    10,
+  ), 50.01);
+  assert.throws(() => sumCustomShares(
     ['A', 'B'],
-    { A: '4', B: '4' },
-    evaluateAmount,
-  ), { A: '4.00', B: '6.00' });
-  assert.deepEqual(matchCustomSharesToTotal(
-    10,
-    ['A', 'B'],
-    { A: '4', B: '8' },
-    evaluateAmount,
-  ), { A: '4.00', B: '6.00' });
-  assert.throws(() => matchCustomSharesToTotal(
-    10,
-    ['A', 'B'],
-    { A: '12', B: '' },
-    evaluateAmount,
-  ), /Assigned amounts exceed/);
-  assert.throws(() => matchCustomSharesToTotal(
-    10,
-    ['A', 'B'],
-    { A: '2 +', B: '' },
+    { A: '2 +', B: '5' },
     evaluateAmount,
   ), /Invalid amount for A/);
+  assert.throws(() => sumCustomShares(
+    ['A', 'B'],
+    { A: '-1', B: '5' },
+    evaluateAmount,
+  ), /Invalid amount for A/);
+  assert.throws(() => sumCustomShares(
+    ['A', 'B'],
+    {},
+    evaluateAmount,
+  ), /positive amount/);
 });
 
 test('multi-payer custom expenses produce balanced member totals', () => {
