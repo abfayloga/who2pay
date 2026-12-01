@@ -1,9 +1,15 @@
-/* Scoped overrides for the existing flat, Tailwind-styled UI. No gradients. */
-html.w2p-dark { color-scheme: dark; background: #09090b; }
-html.w2p-dark body { background: #09090b; }
-html.w2p-dark [class~="bg-white"] { background-color: #18181b !important; }
-html.w2p-dark [class~="bg-[#f7f6f3]"] { background-color: #09090b !important; }
-html.w2p-dark [class~="bg-[#faf9f6]"] { background-color: #18181b !important; }
+/* Shared room surfaces use the same cool-gray and charcoal palette in both themes. */
+html.w2p-dark { color-scheme: dark; background: #0f1312; }
+html.w2p-dark body { background: #0f1312; }
+html.w2p-dark [class~="bg-white"] { background-color: #151a19 !important; }
+html.w2p-dark [class~="bg-white/95"] { background-color: rgb(21 26 25 / 95%) !important; }
+html.w2p-dark [class~="bg-[#f7f6f3]"],
+html.w2p-dark [class~="bg-[#f4f4f4]"] { background-color: #0f1312 !important; }
+html.w2p-dark [class~="bg-[#faf9f6]"] { background-color: #151a19 !important; }
+html.w2p-dark [class~="bg-[#e5f4ed]"] { background-color: #20352d !important; }
+html.w2p-dark [class~="bg-[#edf0ee]"],
+html.w2p-dark [class~="bg-[#e5e7eb]"] { background-color: #252c29 !important; }
+html.w2p-dark [class~="bg-[#334155]"] { background-color: #d4d4d8 !important; }
 html.w2p-dark [class~="bg-[#f0fdfa]"] { background-color: #122825 !important; }
 html.w2p-dark [class~="bg-[#f1f5f9]"] { background-color: #242429 !important; }
 html.w2p-dark [class~="bg-[#f2f8f5]"] { background-color: #132420 !important; }
@@ -14,6 +20,7 @@ html.w2p-dark [class~="bg-[#dff2e9]"] { background-color: #16352b !important; }
 html.w2p-dark [class~="bg-[#fff1f2]"] { background-color: #301b22 !important; }
 html.w2p-dark [class~="bg-[#ccfbf1]"] { background-color: #143b36 !important; }
 html.w2p-dark [class~="text-[#0f172a]"] { color: #fafafa !important; }
+html.w2p-dark [class~="text-[#17694f]"] { color: #9de5c4 !important; }
 html.w2p-dark [class~="text-[#334155]"] { color: #e4e4e7 !important; }
 html.w2p-dark [class~="text-[#475569]"] { color: #d4d4d8 !important; }
 html.w2p-dark [class~="text-[#64748b]"] { color: #a1a1aa !important; }
@@ -38,7 +45,8 @@ html.w2p-dark span.settlement-fraction-badge {
   border-color: #52525b !important;
   color: #f4f4f5 !important;
 }
-html.w2p-dark [class~="border-[#e6e3dc]"] { border-color: #303036 !important; }
+html.w2p-dark [class~="border-[#e6e3dc]"],
+html.w2p-dark [class~="border-[#e5e7eb]"] { border-color: #2b3330 !important; }
 html.w2p-dark [class~="border-[#cbd5e1]"] { border-color: #3f3f46 !important; }
 html.w2p-dark [class~="border-[#dedbd4]"] { border-color: #303036 !important; }
 html.w2p-dark [class~="border-[#eeeeea]"] { border-color: #303036 !important; }
@@ -60,6 +68,37 @@ html.w2p-dark [data-member-chip="true"] { background-color: #252529 !important; 
 html.w2p-dark [class~="text-white"] { color: #ffffff !important; }
 html.w2p-dark [class~="bg-[#0f172a]"] { background: #27272a !important; }
 html.w2p-dark :focus-visible { outline-color: #2dd4bf; }
+
+/* Keep the interface to three intentional text scales: compact, standard, and hero. */
+body [class*="text-[9px]"],
+body [class*="text-[10px]"],
+body [class*="text-[11px]"],
+body [class*="text-[12px]"],
+body [class*="text-[13px]"],
+body [class*="text-xs"] { font-size: 12px !important; }
+body [class*="text-sm"],
+body [class*="text-base"],
+body [class*="text-lg"] { font-size: 16px !important; }
+body [class*="text-xl"],
+body [class*="text-2xl"],
+body [class*="text-3xl"],
+body [class*="text-4xl"],
+body [class*="text-5xl"],
+body [class*="text-6xl"],
+body [class*="text-7xl"],
+body [class*="text-8xl"],
+body [class*="text-9xl"] { font-size: 26px !important; }
+
+@keyframes inline-form-appear {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.expense-form-inline { animation: inline-form-appear 180ms ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .expense-form-inline { animation: none; }
+}
 
 @media (max-width: 767px) {
   input, select, textarea { font-size: 16px !important; }

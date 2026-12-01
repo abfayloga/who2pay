@@ -89,6 +89,43 @@ test('payer is auto-settled for legacy expenses while gross shares remain unchan
   assert.deepEqual(financials.totalSettled, { A: 50, B: 0 });
 });
 
+test('settlement progress counts settled non-payer shares and ignores partial cash transfers', () => {
+  const expense = {
+    id: 'progress-expense',
+    amount: 100,
+    paidBy: 'A',
+    payers: [{ member: 'A', amount: 100 }],
+    splitWith: ['A', 'B', 'C'],
+    splitShares: { A: 30, B: 30, C: 40 },
+    settledMemberIds: ['A', 'B'],
+  };
+  const partialTransfer = {
+    id: 'progress-transfer',
+    amount: 15,
+    paidBy: 'C',
+    splitWith: ['A'],
+    splitShares: { A: 15 },
+    isSettlement: true,
+  };
+
+  assert.deepEqual(
+    calculateFinancials(['A', 'B', 'C'], [expense]).settlementProgress,
+    { settledAmount: 30, totalAmount: 70, percentage: 43 },
+  );
+  assert.deepEqual(
+    calculateFinancials(['A', 'B', 'C'], [expense, partialTransfer]).settlementProgress,
+    { settledAmount: 30, totalAmount: 70, percentage: 43 },
+  );
+  assert.deepEqual(
+    calculateFinancials(['A', 'B', 'C'], [expense, partialTransfer]).memberSettlementProgress,
+    {
+      A: { settledAmount: 30, totalAmount: 30, percentage: 100 },
+      B: { settledAmount: 30, totalAmount: 30, percentage: 100 },
+      C: { settledAmount: 0, totalAmount: 40, percentage: 0 },
+    },
+  );
+});
+
 test('a participant outside the split is not marked settled as a payer', () => {
   const expense = {
     id: 'expense-2',
@@ -402,23 +439,23 @@ test('a debtor-payer credit is transferred to the consolidated creditor', () => 
   assert.deepEqual(restored.settlements, before.settlements);
 });
 
-test('credit ownership keeps settled debtors at zero when settlements happen in any order', () => {
-  const members = ['PJ', 'Chons', 'Achi', 'Santino', 'Emman', 'Trish', 'Member 6', 'Member 7'];
+test('credit ownership keeps settled debtors at zero in any order across seven members', () => {
+  const members = ['PJ', 'Chons', 'Achi', 'Santino', 'Emman', 'Trish', 'Tres'];
   const expenses = [
     {
       id: 'red-horse',
       amount: 1680,
       paidBy: 'Chons',
       payers: [{ member: 'Chons', amount: 1680 }],
-      splitWith: ['Chons', 'Achi', 'Santino', 'Emman', 'Trish', 'Member 6', 'Member 7'],
+      splitWith: ['Chons', 'Achi', 'Santino', 'Emman', 'Trish', 'PJ', 'Tres'],
       splitShares: {
         Chons: 240,
         Achi: 240,
         Santino: 240,
         Emman: 240,
         Trish: 240,
-        'Member 6': 240,
-        'Member 7': 240,
+        PJ: 240,
+        Tres: 240,
       },
       settledMemberIds: ['Chons'],
     },
@@ -443,7 +480,7 @@ test('credit ownership keeps settled debtors at zero when settlements happen in 
   let chonsFirst = settleSuggestedDebt(members, expenses, 'Chons');
   let financials = calculateFinancials(members, chonsFirst);
   assert.equal(financials.balances.Chons, 0);
-  assert.equal(financials.balances.PJ, 1440);
+  assert.equal(financials.balances.PJ, 1200);
   assert.deepEqual(
     financials.settlements.find((entry) => entry.from === 'Santino'),
     { from: 'Santino', to: 'PJ', amount: '240.00' },
@@ -459,7 +496,7 @@ test('credit ownership keeps settled debtors at zero when settlements happen in 
       .creditOwnerShares.every((share) => share.creditOwnerId === 'Chons'),
   );
 
-  ['Achi', 'Santino', 'Emman', 'Trish', 'Member 6', 'Member 7'].forEach((member) => {
+  ['Achi', 'Santino', 'Emman', 'Trish', 'Tres'].forEach((member) => {
     chonsFirst = settleSuggestedDebt(members, chonsFirst, member);
     financials = calculateFinancials(members, chonsFirst);
     assert.equal(financials.balances.Chons, 0, `${member}'s settlement must not revive Chons`);
@@ -467,7 +504,7 @@ test('credit ownership keeps settled debtors at zero when settlements happen in 
   assert.ok(Object.values(financials.balances).every((balance) => balance === 0));
 
   let membersFirst = expenses;
-  ['Achi', 'Santino', 'Emman', 'Trish', 'Member 6', 'Member 7', 'Chons'].forEach((member) => {
+  ['Achi', 'Santino', 'Emman', 'Trish', 'Tres', 'Chons'].forEach((member) => {
     membersFirst = settleSuggestedDebt(members, membersFirst, member);
     financials = calculateFinancials(members, membersFirst);
     if (member !== 'Chons') assert.ok(financials.balances.Chons < 0);

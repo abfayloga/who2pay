@@ -13,9 +13,11 @@ import {
   fillRemainingEqually,
   getExpenseShares,
   itemizedShares,
+  matchCustomSharesToTotal,
   validateCustomShares,
 } from '../src/utils/splitShares.js';
 import { calculateFinancials } from '../src/utils/settlement.js';
+import { sortTransactionsByDate } from '../src/utils/sortTransactions.js';
 import {
   exportRowForTransaction,
   parseAmount,
@@ -78,6 +80,39 @@ test('fill-remaining equally distributes only the unassigned cents', () => {
     { A: '8', B: '3' },
     evaluateAmount,
   ), /Assigned amounts exceed/);
+});
+
+test('match custom shares to the exact total using expressions and cent-safe adjustments', () => {
+  assert.deepEqual(matchCustomSharesToTotal(
+    10,
+    ['A', 'B', 'C'],
+    { A: '3 + 1', B: '2' },
+    evaluateAmount,
+  ), { A: '4.00', B: '2.00', C: '4.00' });
+  assert.deepEqual(matchCustomSharesToTotal(
+    10,
+    ['A', 'B'],
+    { A: '4', B: '4' },
+    evaluateAmount,
+  ), { A: '4.00', B: '6.00' });
+  assert.deepEqual(matchCustomSharesToTotal(
+    10,
+    ['A', 'B'],
+    { A: '4', B: '8' },
+    evaluateAmount,
+  ), { A: '4.00', B: '6.00' });
+  assert.throws(() => matchCustomSharesToTotal(
+    10,
+    ['A', 'B'],
+    { A: '12', B: '' },
+    evaluateAmount,
+  ), /Assigned amounts exceed/);
+  assert.throws(() => matchCustomSharesToTotal(
+    10,
+    ['A', 'B'],
+    { A: '2 +', B: '' },
+    evaluateAmount,
+  ), /Invalid amount for A/);
 });
 
 test('multi-payer custom expenses produce balanced member totals', () => {
@@ -171,4 +206,26 @@ test('date parsing, display formatting, and currency formatting handle valid and
   assert.equal(formatDate('2026-02-30'), '');
   assert.match(formatCurrency(1234.5, 'PHP'), /1,234\.50/);
   assert.match(formatCurrency(1234.5, 'INVALID'), /1,234\.50/);
+});
+
+test('transactions sort newest-first after date edits with deterministic ID tie-breaking', () => {
+  const transactions = [
+    { id: 'same-2', datetime: '2026-11-25' },
+    { id: 'same-12', datetime: '2026-11-25' },
+    { id: 'newest', datetime: '2026-11-26' },
+    { id: 'missing-date', datetime: '' },
+  ];
+
+  assert.deepEqual(
+    sortTransactionsByDate(transactions).map(({ id }) => id),
+    ['newest', 'same-12', 'same-2', 'missing-date'],
+  );
+  assert.deepEqual(
+    sortTransactionsByDate(transactions.map((transaction) => (
+      transaction.id === 'same-2'
+        ? { ...transaction, datetime: '2026-11-27' }
+        : transaction
+    ))).map(({ id }) => id),
+    ['same-2', 'newest', 'same-12', 'missing-date'],
+  );
 });

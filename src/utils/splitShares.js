@@ -75,3 +75,50 @@ export function fillRemainingEqually(total, members, inputs, parseAmount) {
   if (!empty.length) throw Error('Leave at least one member blank to split the remaining amount.');
   return Object.fromEntries(Object.entries({ ...assigned, ...allocateCents(remaining, empty) }).map(([name, n]) => [name, (n / 100).toFixed(2)]));
 }
+
+export function matchCustomSharesToTotal(total, members, inputs, parseAmount) {
+  const totalCents = cents(total);
+  if (!Number.isSafeInteger(totalCents) || totalCents <= 0 || !members.length) {
+    throw Error('Enter a valid total and choose participants.');
+  }
+
+  const shares = {};
+  const emptyMembers = [];
+  members.forEach((member) => {
+    const raw = String(inputs[member] ?? '').trim();
+    if (!raw) {
+      emptyMembers.push(member);
+      shares[member] = 0;
+      return;
+    }
+
+    const amount = parseAmount(raw);
+    if (amount === null || !Number.isFinite(amount) || amount < 0) {
+      throw Error(`Invalid amount for ${member}.`);
+    }
+    shares[member] = cents(amount);
+  });
+
+  let difference = totalCents - Object.values(shares).reduce((sum, amount) => sum + amount, 0);
+  if (emptyMembers.length) {
+    if (difference < 0) throw Error('Assigned amounts exceed the total.');
+    const distribution = allocateCents(difference, emptyMembers);
+    Object.entries(distribution).forEach(([member, amount]) => {
+      shares[member] = amount;
+    });
+  } else {
+    for (const member of [...members].reverse()) {
+      if (difference >= 0) {
+        shares[member] += difference;
+        difference = 0;
+        break;
+      }
+      const reduction = Math.min(shares[member], Math.abs(difference));
+      shares[member] -= reduction;
+      difference += reduction;
+    }
+    if (difference !== 0) throw Error('Could not match the transaction total.');
+  }
+
+  return Object.fromEntries(members.map((member) => [member, (shares[member] / 100).toFixed(2)]));
+}

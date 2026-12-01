@@ -5,13 +5,14 @@ import BalancesSidebar, { GroupSummary } from '../components/BalancesSidebar';
 import ActivityLogModal from '../components/ActivityLogModal';
 import ExpenseForm from '../components/ExpenseForm';
 import RoomHeader from '../components/RoomHeader';
+import RoomNavigation from '../components/RoomNavigation';
 import SettlementModal from '../components/SettlementModal';
 import TransactionList from '../components/TransactionList';
-import { ThemeSelector } from '../components/roomUi';
-import { MemberTag } from '../components/roomUi';
+import { MemberTag, ThemeSelector } from '../components/roomUi';
 import { useTheme } from '../hooks/useTheme';
 import { CURRENCIES, formatCurrency } from '../utils/currency';
 import { todayIsoDate } from '../utils/formatDate';
+import { sortTransactionsByDate } from '../utils/sortTransactions.js';
 import {
   calculateFinancials,
   createPayerCreditTransfer,
@@ -98,7 +99,6 @@ function withInitialSettledMembers(expense, previousExpense, entries) {
 export default function Room() {
   const { theme, setTheme } = useTheme();
   const { roomId } = useParams();
-  const formRef = useRef(null);
   const roomRef = useRef(null);
   const undoTimerRef = useRef(null);
 
@@ -114,6 +114,7 @@ export default function Room() {
   const [localMemberColors, setLocalMemberColors] = useState({});
   const [colorNotice, setColorNotice] = useState('');
   const [editingExpenseId, setEditingExpenseId] = useState(null);
+  const [expenseFormOpen, setExpenseFormOpen] = useState(false);
   const [transferDraft, setTransferDraft] = useState(null);
   const [activityOpen, setActivityOpen] = useState(false);
   const [undoToast, setUndoToast] = useState(null);
@@ -281,6 +282,7 @@ export default function Room() {
     sessionStorage.removeItem(`session_${roomId}`);
     setCurrentUser('');
     setEditingExpenseId(null);
+    setExpenseFormOpen(false);
   };
 
   const handleAddMember = async (rawName) => {
@@ -341,9 +343,7 @@ export default function Room() {
       return;
     }
     setEditingExpenseId(expense.id);
-    window.requestAnimationFrame(() => {
-      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    setExpenseFormOpen(true);
   };
 
   const handleSaveExpense = async (payload) => {
@@ -357,12 +357,15 @@ export default function Room() {
         previousExpense,
         currentRoom.expenses || [],
       );
-      const expenses = currentRoom.expenses.map((expense) => (
+      const expenses = sortTransactionsByDate(currentRoom.expenses.map((expense) => (
         expense.id === editingExpenseId ? updatedExpense : expense
-      ));
+      )));
       const nextRoom = withActivity({ ...currentRoom, expenses }, 'edited', `Edited "${payload.desc}"`);
       const saved = await save(nextRoom);
-      if (saved) setEditingExpenseId(null);
+      if (saved) {
+        setEditingExpenseId(null);
+        setExpenseFormOpen(false);
+      }
       return saved;
     }
     const newExpense = withInitialSettledMembers({
@@ -371,9 +374,11 @@ export default function Room() {
     }, null, currentRoom.expenses || []);
     const nextRoom = withActivity({
       ...currentRoom,
-      expenses: [newExpense, ...(currentRoom.expenses || [])],
+      expenses: sortTransactionsByDate([newExpense, ...(currentRoom.expenses || [])]),
     }, 'added', `Added "${payload.desc}"`);
-    return save(nextRoom);
+    const saved = await save(nextRoom);
+    if (saved) setExpenseFormOpen(false);
+    return saved;
   };
 
   const handleRemoveExpense = async (id) => {
@@ -408,7 +413,10 @@ export default function Room() {
       expenses,
     }, 'deleted', `Deleted "${deletedTransaction?.desc || 'transaction'}"`);
     if (!(await save(nextRoom))) return;
-    if (editingExpenseId === id) setEditingExpenseId(null);
+    if (editingExpenseId === id) {
+      setEditingExpenseId(null);
+      setExpenseFormOpen(false);
+    }
     showUndoToast('Transaction deleted.', async () => {
       const latestRoom = roomRef.current;
       if (!latestRoom || !removed.length) return false;
@@ -692,7 +700,7 @@ export default function Room() {
     try {
       const nextRoom = withActivity({
         ...currentRoom,
-        expenses: [entry, ...internalAdjustments, ...updatedExpenses],
+        expenses: sortTransactionsByDate([entry, ...internalAdjustments, ...updatedExpenses]),
       }, 'settled', settlesFullDebt
         ? `Settled ${from}'s outstanding transaction shares`
         : `Recorded transfer: ${from} → ${to}`);
@@ -761,7 +769,7 @@ export default function Room() {
         ...room.members,
         ...newMembers.filter((member) => !room.members.some((existing) => existing.toLowerCase() === member.toLowerCase())),
       ],
-      expenses: [...additions, ...(room.expenses || [])],
+      expenses: sortTransactionsByDate([...additions, ...(room.expenses || [])]),
     }, 'added', `Imported ${additions.length} transactions`);
     try {
       await saveRoomData(roomId, updatedRoom);
@@ -787,7 +795,7 @@ export default function Room() {
 
   if (isLoading || !room) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f7f6f3] p-6">
+      <div className="flex min-h-screen items-center justify-center bg-[#f4f4f4] p-6">
         <div className={`${cardClass} w-full max-w-md p-8 text-center`}>
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-lg bg-[#f0fdfa] text-[#0f766e]">
             <Wallet className="h-6 w-6" />
@@ -802,7 +810,7 @@ export default function Room() {
 
   if (!currentUser) {
     return (
-      <div className="flex min-h-screen flex-col bg-[#f7f6f3] font-sans text-[#0f172a]">
+      <div className="flex min-h-screen flex-col bg-[#f4f4f4] font-sans text-[#0f172a]">
         <header className="border-b border-[#e6e3dc] bg-white px-6 py-4">
           <div className="flex justify-end"><ThemeSelector theme={theme} setTheme={setTheme} /></div>
           <Link to="/" className="mx-auto flex max-w-5xl items-center gap-2 text-lg font-semibold tracking-tight">
@@ -856,67 +864,86 @@ export default function Room() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#f7f6f3] font-sans text-[#0f172a] selection:bg-[#ccfbf1]">
+    <div className="flex min-h-screen flex-col bg-[#f4f4f4] font-sans text-[#0f172a] selection:bg-[#ccfbf1]">
       <RoomHeader
         roomName={room.name}
         currentUser={currentUser}
         onSwitchUser={handleSwitchUser}
-        currency={room.currency || 'PHP'}
-        savingCurrency={savingCurrency}
-        onCurrencyChange={changeCurrency}
         copied={copied}
         onCopyLink={copyRoomLink}
         theme={theme}
         setTheme={setTheme}
-        onOpenActivity={() => setActivityOpen(true)}
       />
-      <main className="mx-auto w-full max-w-7xl flex-1 px-3 py-3 sm:px-6 sm:py-5">
-        {saveError && (
-          <div role="alert" className="mb-5 rounded-lg border border-[#fecaca] bg-[#fff1f2] px-4 py-3 text-sm text-[#b91c1c]">{saveError}</div>
-        )}
-        <GroupSummary
-          roomName={room.name}
+      <div className="mx-auto flex w-full max-w-[1600px] flex-1">
+        <RoomNavigation
+          theme={theme}
+          setTheme={setTheme}
           currency={room.currency || 'PHP'}
-          members={members}
-          expenses={expenses}
-          colors={colors}
-          currentUser={currentUser}
-          settlements={financials.settlements}
-          formatAmount={formatAmount}
-          onOpenTransfer={openTransfer}
-          onSettleSuggestion={handleSettleSuggestion}
-          transferLocked={settlingKey !== null}
+          savingCurrency={savingCurrency}
+          onCurrencyChange={changeCurrency}
+          onOpenActivity={() => setActivityOpen(true)}
         />
-        <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)] lg:gap-4">
-          <div className="min-w-0 space-y-3 sm:space-y-4">
-            <ExpenseForm
-              key={editingExpenseId ?? 'new'}
-              ref={formRef}
-              expense={editingExpense}
-              members={members}
-              colors={colors}
-              currentUser={currentUser}
-              currency={room.currency || 'PHP'}
-              formatAmount={formatAmount}
-              onCancel={() => setEditingExpenseId(null)}
-              onSave={handleSaveExpense}
-            />
-            <TransactionList
-              roomName={room.name}
-              currency={room.currency || 'PHP'}
-              members={members}
-              expenses={expenses}
-              colors={colors}
-              currentUser={currentUser}
-              editingExpenseId={editingExpenseId}
-              formatAmount={formatAmount}
-              settlingKey={settlingKey}
-              onEdit={handleStartEdit}
-              onDelete={handleRemoveExpense}
-              onImport={importTransactions}
-              onSetParticipantsSettled={handleSetParticipantsSettled}
-            />
-          </div>
+        <main className="min-w-0 flex-1 space-y-4 px-3 py-4 pb-24 sm:px-5 sm:py-5 lg:space-y-5 lg:px-7 lg:py-6 lg:pb-10">
+          {saveError && (
+            <div role="alert" className="rounded-2xl border border-[#fecaca] bg-[#fff1f2] px-4 py-3 text-sm text-[#b91c1c]">{saveError}</div>
+          )}
+          <GroupSummary
+            currency={room.currency || 'PHP'}
+            members={members}
+            expenses={expenses}
+            totalPaid={financials.totalPaid}
+            totalShare={financials.totalShare}
+            memberSettlementProgress={financials.memberSettlementProgress}
+            colors={colors}
+            currentUser={currentUser}
+            settlements={financials.settlements}
+            formatAmount={formatAmount}
+            onOpenTransfer={openTransfer}
+            onSettleSuggestion={handleSettleSuggestion}
+            transferLocked={settlingKey !== null}
+            savingCurrency={savingCurrency}
+            onCurrencyChange={changeCurrency}
+            onOpenActivity={() => setActivityOpen(true)}
+          />
+          <TransactionList
+            roomName={room.name}
+            currency={room.currency || 'PHP'}
+            members={members}
+            expenses={expenses}
+            colors={colors}
+            currentUser={currentUser}
+            editingExpenseId={editingExpenseId}
+            formatAmount={formatAmount}
+            settlingKey={settlingKey}
+            onEdit={handleStartEdit}
+            onDelete={handleRemoveExpense}
+            onImport={importTransactions}
+            onSetParticipantsSettled={handleSetParticipantsSettled}
+            onAddExpense={() => {
+              if (expenseFormOpen && !editingExpenseId) {
+                setExpenseFormOpen(false);
+                return;
+              }
+              setEditingExpenseId(null);
+              setExpenseFormOpen(true);
+            }}
+            inlineForm={expenseFormOpen ? (
+              <ExpenseForm
+                key={editingExpenseId ?? 'new'}
+                expense={editingExpense}
+                members={members}
+                colors={colors}
+                currentUser={currentUser}
+                currency={room.currency || 'PHP'}
+                formatAmount={formatAmount}
+                onCancel={() => {
+                  setExpenseFormOpen(false);
+                  setEditingExpenseId(null);
+                }}
+                onSave={handleSaveExpense}
+              />
+            ) : null}
+          />
           <BalancesSidebar
             members={members}
             colors={colors}
@@ -924,6 +951,7 @@ export default function Room() {
             totalPaid={financials.totalPaid}
             totalShare={financials.totalShare}
             netCashFlow={financials.netCashFlow}
+            settlementProgress={financials.settlementProgress}
             settlements={financials.settlements}
             currentUser={currentUser}
             formatAmount={formatAmount}
@@ -938,8 +966,8 @@ export default function Room() {
             onSavePaymentDetails={handleSavePaymentDetails}
             colorNotice={colorNotice}
           />
-        </div>
-      </main>
+        </main>
+      </div>
       <SettlementModal
         draft={transferDraft}
         members={members}
@@ -954,7 +982,7 @@ export default function Room() {
         <ActivityLogModal activity={room.activity || []} onClose={() => setActivityOpen(false)} />
       )}
       {undoToast && (
-        <div className="fixed bottom-4 left-1/2 z-[60] flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 items-center justify-between gap-3 rounded-lg bg-[#0f172a] px-4 py-3 text-sm text-white shadow-xl" role="status">
+        <div className="fixed bottom-20 left-1/2 z-[60] flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 items-center justify-between gap-3 rounded-xl bg-[#0f172a] px-4 py-3 text-sm text-white shadow-xl lg:bottom-4" role="status">
           <span className="min-w-0 flex-1 truncate">{undoToast.message}</span>
           <button type="button" onClick={handleUndo} disabled={undoToast.isUndoing} className="inline-flex shrink-0 items-center gap-1 font-semibold text-[#99f6e4] hover:underline disabled:opacity-50">
             <Undo2 className="h-4 w-4" /> {undoToast.isUndoing ? 'Undoing…' : 'Undo'}
@@ -962,9 +990,6 @@ export default function Room() {
           <button type="button" onClick={clearUndoToast} aria-label="Dismiss undo message" className="shrink-0 rounded px-1 text-white/70 hover:bg-white/10 hover:text-white">×</button>
         </div>
       )}
-      <footer className="mt-10 border-t border-[#e6e3dc] bg-white px-5 py-5 text-center text-xs text-[#64748b]">
-        Who2Pay · Achilles Fayloga
-      </footer>
     </div>
   );
 }

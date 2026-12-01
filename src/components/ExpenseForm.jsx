@@ -3,7 +3,7 @@ import { Check, Plus, Trash2 } from 'lucide-react';
 import { evaluateAmount } from '../utils/amountExpression';
 import { todayIsoDate, toIsoDate } from '../utils/formatDate';
 import { memberColor } from '../utils/memberColor';
-import { fillRemainingEqually, itemizedShares, validateCustomShares } from '../utils/splitShares';
+import { fillRemainingEqually, itemizedShares, matchCustomSharesToTotal, validateCustomShares } from '../utils/splitShares';
 import { getPayers } from '../utils/tableTransactions';
 import { cardClass, fieldClass, primaryButton, secondaryButton } from '../utils/uiClasses';
 import DateField from './DateField';
@@ -56,6 +56,7 @@ const ExpenseForm = forwardRef(function ExpenseForm({
   currentUser,
   currency,
   formatAmount,
+  modalMode = false,
   onCancel,
   onSave,
 }, ref) {
@@ -104,6 +105,7 @@ const ExpenseForm = forwardRef(function ExpenseForm({
     (total, value) => total + (evaluateAmount(value) || 0), 0
   );
   const parsedAmount = evaluateAmount(amount);
+  const customAmountTotal = payerMode === 'single' ? parsedAmount : multiplePayersTotal;
   const editing = Boolean(expense);
 
   const toggleSplitMember = (member) => {
@@ -194,30 +196,37 @@ const ExpenseForm = forwardRef(function ExpenseForm({
     if (saved && !editing) clearNewExpenseFields();
   };
 
+  const payerModeToggle = (
+    <div className="flex rounded-lg border border-[#e6e3dc] bg-[#faf9f6] p-1" role="group" aria-label="Payer mode">
+      {[
+        { id: 'single', label: 'One payer' },
+        { id: 'multiple', label: 'Multiple' },
+      ].map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          onClick={() => setPayerMode(option.id)}
+          aria-pressed={payerMode === option.id}
+          className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition ${payerMode === option.id ? 'border-[#0f766e] bg-[#0f766e] text-white shadow-sm' : 'border-transparent bg-white text-[#64748b] hover:border-[#cbd5e1] hover:text-[#334155]'}`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
-    <section ref={ref} className={`${cardClass} scroll-mt-24 ${editing ? 'ring-2 ring-[#99f6e4]' : ''}`}>
-      <CardHeading
-        title={editing ? 'Edit transaction' : 'Add an expense'}
-        right={(
-          <div className="flex rounded-lg border border-[#e6e3dc] bg-[#faf9f6] p-1" role="group" aria-label="Payer mode">
-            {[
-              { id: 'single', label: 'One payer' },
-              { id: 'multiple', label: 'Multiple' },
-            ].map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                onClick={() => setPayerMode(option.id)}
-                aria-pressed={payerMode === option.id}
-                className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition ${payerMode === option.id ? 'border-[#0f766e] bg-[#0f766e] text-white shadow-sm' : 'border-transparent bg-white text-[#64748b] hover:border-[#cbd5e1] hover:text-[#334155]'}`}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        )}
-      />
-      <form onSubmit={handleSubmit} className="space-y-3 p-3 sm:space-y-4 sm:p-4">
+    <section ref={ref} className={modalMode ? 'min-w-0' : `${cardClass} expense-form-inline scroll-mt-24 ${editing ? 'ring-2 ring-[#99f6e4]' : ''}`}>
+      {!modalMode && (
+        <CardHeading
+          title={editing ? 'Edit transaction' : 'Add an expense'}
+          right={payerModeToggle}
+        />
+      )}
+      {modalMode && (
+        <div className="mb-3 flex justify-end">{payerModeToggle}</div>
+      )}
+      <form onSubmit={handleSubmit} className={`space-y-3 sm:space-y-4 ${modalMode ? 'p-0' : 'p-3 sm:p-4'}`}>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className={payerMode === 'multiple' ? 'sm:col-span-2' : ''}>
             <label htmlFor="description" className="mb-1.5 block text-xs font-semibold text-[#334155]">Description</label>
@@ -314,6 +323,22 @@ const ExpenseForm = forwardRef(function ExpenseForm({
           </select>
           {splitMethod === 'custom' && (
             <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-[#334155]">Custom shares</p>
+                <button
+                  type="button"
+                  className={secondaryButton}
+                  onClick={() => {
+                    try {
+                      setCustomShares(matchCustomSharesToTotal(customAmountTotal, splitWith, customShares, evaluateAmount));
+                    } catch (error) {
+                      window.alert(error.message);
+                    }
+                  }}
+                >
+                  Match total{Number.isFinite(customAmountTotal) && customAmountTotal > 0 ? ` · ${formatAmount(customAmountTotal)}` : ''}
+                </button>
+              </div>
               {splitWith.map((name) => (
                 <label key={name} className="flex items-center justify-between gap-2 text-sm">
                   <MemberTag name={name} colors={colors} small />
@@ -474,7 +499,7 @@ const ExpenseForm = forwardRef(function ExpenseForm({
             {editing ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
             {editing ? 'Save changes' : 'Add expense'}
           </button>
-          {editing && <button type="button" onClick={onCancel} className={secondaryButton}>Cancel</button>}
+          {onCancel && <button type="button" onClick={onCancel} className={secondaryButton}>Cancel</button>}
         </div>
       </form>
     </section>

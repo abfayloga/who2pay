@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { ArrowLeftRight, Check, PieChart, Plus, Receipt, Trash2, X } from 'lucide-react';
-import { getExpenseShares } from '../utils/splitShares';
+import { Activity, ArrowLeftRight, Check, PieChart, Plus, Receipt, Trash2, X } from 'lucide-react';
+import { CURRENCIES } from '../utils/currency';
 import { MEMBER_PALETTE, memberColor } from '../utils/memberColor';
 import { cardClass, fieldClass, primaryButton, secondaryButton } from '../utils/uiClasses';
 import { CardHeading, MemberTag } from './roomUi';
@@ -35,28 +35,55 @@ function RepaymentRow({ suggestion, currentUser, formatAmount, onOpen, onSettle,
 }
 
 export function GroupSummary({
-  roomName,
   currency,
   members,
   expenses,
   colors,
   currentUser,
+  totalPaid,
+  totalShare,
+  memberSettlementProgress,
+  savingCurrency,
+  onCurrencyChange,
+  onOpenActivity,
   settlements,
   formatAmount,
   onOpenTransfer,
   onSettleSuggestion,
   transferLocked,
 }) {
+  const [showAllMembers, setShowAllMembers] = useState(false);
   const totalExpenses = expenses.filter((expense) => !expense.isSettlement)
     .reduce((total, expense) => total + (Number(expense.amount) || 0), 0);
-  const individualExpenses = members.map((name) => ({
+  const chartRows = members.map((name) => ({
     name,
-    share: expenses.reduce((sum, expense) => {
-      if (expense.isSettlement) return sum;
-      return sum + (Number(getExpenseShares(expense)[name]) || 0);
-    }, 0),
-  }));
-  const currentUserShare = individualExpenses.find(({ name }) => name === currentUser)?.share || 0;
+    spent: Number(totalPaid[name]) || 0,
+    share: Number(totalShare[name]) || 0,
+    progress: memberSettlementProgress[name] || { settledAmount: 0, totalAmount: 0, percentage: 0 },
+  })).sort((first, second) => second.spent - first.spent || first.name.localeCompare(second.name));
+  const maximumMetric = Math.max(
+    1,
+    ...chartRows.flatMap(({ spent, share }) => [spent, share]),
+  );
+  const compactAmount = (value) => {
+    try {
+      const locale = currency === 'PHP' ? 'en-PH' : undefined;
+      const currencySymbol = new Intl.NumberFormat(locale, {
+        style: 'currency',
+        currency: currency || 'PHP',
+      }).formatToParts(0).find((part) => part.type === 'currency')?.value || '';
+      const compactValue = new Intl.NumberFormat(locale, {
+        notation: 'compact',
+        maximumFractionDigits: 1,
+      }).format(value);
+      return `${currencySymbol}${compactValue}`;
+    } catch (error) {
+      console.warn('Could not format compact chart amount:', error);
+      return formatAmount(value);
+    }
+  };
+  const currentUserShare = Number(totalShare[currentUser]) || 0;
+  const currentUserSpent = Number(totalPaid[currentUser]) || 0;
   const pendingTotal = settlements
     .filter((entry) => entry.from === currentUser)
     .reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
@@ -66,75 +93,139 @@ export function GroupSummary({
   const relevantSettlements = settlements.filter((entry) => entry.from === currentUser || entry.to === currentUser);
 
   return (
-    <div>
-      <div className="mb-2 sm:mb-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <h2 className="text-base font-semibold tracking-tight sm:text-lg">Overview</h2>
-          <p className="text-xs text-[#77756e]">{roomName} · {members.length} members · {currency}</p>
+    <section id="overview" className={`${cardClass} scroll-mt-24 rounded-[22px]`}>
+      <header className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
+        <h2 className="text-base font-bold tracking-tight text-[#0f172a] sm:text-lg">Overview</h2>
+        <div className="flex items-center gap-2">
+          <span className="hidden text-xs text-[#64748b] lg:inline">{currency}</span>
+          <label htmlFor="overview-currency" className="sr-only">Room currency</label>
+          <select
+            id="overview-currency"
+            value={currency || 'PHP'}
+            onChange={(event) => onCurrencyChange(event.target.value)}
+            disabled={savingCurrency}
+            className="max-w-[94px] rounded-lg border border-[#e5e7eb] bg-white px-2 py-1.5 text-xs font-medium text-[#334155] disabled:opacity-50 lg:hidden"
+          >
+            {CURRENCIES.map(({ code }) => <option key={code} value={code}>{code}</option>)}
+          </select>
+          <button type="button" onClick={onOpenActivity} aria-label="Room activity" title="Room activity" className="rounded-lg p-2 text-[#64748b] transition hover:bg-[#f1f5f9] hover:text-[#0f766e] lg:hidden">
+            <Activity className="h-4 w-4" />
+          </button>
         </div>
-      </div>
-      <div className="mb-3 grid grid-cols-1 items-start gap-2 sm:mb-4 sm:grid-cols-2 sm:gap-3">
-        <section className="rounded-lg border border-[#c8ded4] bg-[#f2f8f5] px-3 py-3 shadow-sm sm:px-4 sm:py-3" aria-label="Group and individual shares">
-          <div className="grid grid-cols-2 gap-3 border-b border-[#c8ded4] pb-3">
-            <div className="min-w-0">
-              <h3 className="text-[10px] font-semibold uppercase tracking-wide text-[#315d53]">Your total share</h3>
-              <p className="mt-1 truncate text-xl font-bold tracking-tight tabular-nums text-[#173f37] sm:text-2xl">{formatAmount(currentUserShare)}</p>
-            </div>
-            <div className="min-w-0 border-l border-[#c8ded4] pl-3">
-              <h3 className="text-[10px] font-semibold uppercase tracking-wide text-[#315d53]">Total group expenses</h3>
-              <p className="mt-1 truncate text-lg font-semibold tracking-tight tabular-nums text-[#315d53] sm:text-xl">{formatAmount(totalExpenses)}</p>
-            </div>
-          </div>
-          <div className="pt-2">
-            <h4 className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#315d53]">Individual share</h4>
-            {individualExpenses.length ? (
-              <div className="grid grid-cols-1 gap-x-3 gap-y-1 sm:grid-cols-2">
-                {individualExpenses.map(({ name, share }) => (
-                  <div key={name} className={`flex items-center justify-between gap-2 rounded-md px-1.5 py-1 text-xs ${name === currentUser ? 'bg-[#dff2e9]' : ''}`}>
-                    <MemberTag name={name} colors={colors} small />
-                    <span className="font-semibold tabular-nums text-[#173f37]">{formatAmount(share)}</span>
+      </header>
+      <div className="space-y-4 p-4 sm:space-y-5 sm:p-5">
+        <div className="grid grid-cols-2 gap-3">
+          <section className="min-w-0 rounded-2xl bg-[#faf9f6] p-3 shadow-sm sm:p-4" aria-label="Your total share">
+            <h3 className="text-[10px] font-semibold uppercase tracking-wide text-[#64748b]">Your total share</h3>
+            <p className="mt-1 truncate text-lg font-bold tracking-tight tabular-nums text-[#0f172a] sm:text-2xl">{formatAmount(currentUserShare)}</p>
+            <span className="mt-2 inline-flex max-w-full items-center rounded-full bg-[#e5f4ed] px-2.5 py-1 text-[10px] font-semibold text-[#17694f] sm:text-xs">
+              Paid {formatAmount(currentUserSpent)}
+            </span>
+          </section>
+          <section className="min-w-0 rounded-2xl bg-[#faf9f6] p-3 shadow-sm sm:p-4" aria-label="Total group expenses">
+            <h3 className="text-[10px] font-semibold uppercase tracking-wide text-[#64748b]">Total group expenses</h3>
+            <p className="mt-1 truncate text-lg font-bold tracking-tight tabular-nums text-[#0f172a] sm:text-2xl">{formatAmount(totalExpenses)}</p>
+            <span className="mt-2 inline-flex rounded-full bg-[#e5f4ed] px-2.5 py-1 text-[10px] font-semibold text-[#17694f] sm:text-xs">
+              {members.length} members
+            </span>
+          </section>
+        </div>
+
+        <section aria-label="Member spending and settlement progress">
+          <h3 className="mb-3 text-sm font-semibold text-[#0f172a]">Spent vs. share</h3>
+          <div className="space-y-3">
+            {chartRows.map(({ name, spent, share, progress }, index) => {
+              const spentWidth = `${Math.min(100, (spent / maximumMetric) * 100)}%`;
+              const sharePosition = `${Math.min(100, (share / maximumMetric) * 100)}%`;
+              const differenceStart = Math.min(spent, share);
+              const differenceWidth = Math.abs(share - spent);
+              const settledWidth = `${Math.min(100, (differenceWidth / maximumMetric) * progress.percentage)}%`;
+              const settledPosition = `${Math.min(100, (differenceStart / maximumMetric) * 100)}%`;
+              const exactTooltip = `Spent: ${formatAmount(spent)} · Share: ${formatAmount(share)} · Settled: ${progress.percentage}% (${formatAmount(progress.settledAmount)} / ${formatAmount(progress.totalAmount)})`;
+              return (
+                <div
+                  key={name}
+                  title={exactTooltip}
+                  aria-label={`${name}. ${exactTooltip}`}
+                  tabIndex={0}
+                  className={`group relative grid grid-cols-[minmax(74px,auto)_minmax(48px,1fr)_auto] items-center gap-2 rounded-lg text-[10px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f766e] sm:grid-cols-[minmax(110px,auto)_minmax(80px,1fr)_auto] sm:gap-3 ${!showAllMembers && index >= 4 ? 'hidden lg:grid' : ''}`}
+                >
+                  <span className="flex min-w-0 items-center gap-1.5 font-medium text-[#334155]">
+                    <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: memberColor(name, colors) }} aria-hidden="true" />
+                    <span className="truncate">{name}</span>
+                  </span>
+                  <div className="min-w-0">
+                    <div className="relative h-2.5 rounded-full bg-[#edf0ee]">
+                      <div className="h-full rounded-full" style={{ width: spentWidth, backgroundColor: memberColor(name, colors) }} />
+                      {differenceWidth > 0 && progress.percentage > 0 && (
+                        <span
+                          className="absolute inset-y-0 rounded-full bg-[#10b981]"
+                          style={{ left: settledPosition, width: settledWidth }}
+                        />
+                      )}
+                      <span className="absolute -top-1 h-[18px] w-[2px] -translate-x-1/2 rounded-full bg-[#334155]" style={{ left: sharePosition }} />
+                    </div>
                   </div>
-                ))}
-              </div>
-            ) : <p className="text-xs text-[#627c74]">No members yet.</p>}
+                  <span className="whitespace-nowrap text-right text-[9px] font-medium tabular-nums text-[#64748b] sm:text-[10px]">
+                    {compactAmount(spent)} / {compactAmount(share)}
+                  </span>
+                  <span
+                    role="tooltip"
+                    className="pointer-events-none absolute bottom-full left-0 z-30 mb-2 hidden max-w-[calc(100vw-2rem)] whitespace-normal rounded-lg border border-[#e6e3dc] bg-white px-3 py-2 text-xs font-medium text-[#334155] shadow-lg group-hover:block group-focus:block"
+                  >
+                    {exactTooltip}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          {chartRows.length > 4 && (
+            <button
+              type="button"
+              onClick={() => setShowAllMembers((showing) => !showing)}
+              className="mt-3 text-xs font-semibold text-[#0f766e] hover:underline lg:hidden"
+            >
+              {showAllMembers ? 'Show fewer' : `Show all ${chartRows.length} members`}
+            </button>
+          )}
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-[#64748b]">
+            <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#0f766e]" />Spent</span>
+            <span className="flex items-center gap-1.5"><span className="h-3 w-[2px] rounded-full bg-[#334155]" />Share</span>
+            <span className="flex items-center gap-1.5"><span className="h-1 w-3 rounded-full bg-[#10b981]" />Settled</span>
           </div>
         </section>
-        <section className={`rounded-lg border px-3 py-3 shadow-sm sm:px-4 sm:py-3 ${pendingTotal > 0.01 || receivableTotal > 0.01 ? 'border-[#ead4bb] bg-[#fff7ed]' : 'border-[#bbf7d0] bg-[#f0fdf4]'}`} aria-label="Your pending settlements">
-          <h3 className={`text-sm font-medium ${pendingTotal > 0.01 || receivableTotal > 0.01 ? 'text-[#905a28]' : 'text-[#166534]'}`}>Your pending settlements</h3>
-          <p className={`mt-1.5 text-xs ${pendingTotal > 0.01 || receivableTotal > 0.01 ? 'text-[#75431e]' : 'text-[#166534]'}`}>
-            <span className="font-semibold">To pay: <span className="tabular-nums">{formatAmount(pendingTotal)}</span></span>
-            <span className={`mx-2 ${pendingTotal > 0.01 || receivableTotal > 0.01 ? 'text-[#b8793d]' : 'text-[#166534]'}`}>·</span>
-            <span className="font-semibold">To receive: <span className="tabular-nums">{formatAmount(receivableTotal)}</span></span>
-          </p>
+
+        <section className={`rounded-2xl border p-3 sm:p-4 ${pendingTotal > 0.01 || receivableTotal > 0.01 ? 'border-[#ead4bb] bg-[#fff7ed]' : 'border-[#bbf7d0] bg-[#f0fdf4]'}`} aria-label="Your pending settlements">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className={`text-sm font-semibold ${pendingTotal > 0.01 || receivableTotal > 0.01 ? 'text-[#905a28]' : 'text-[#166534]'}`}>Your pending settlements</h3>
+            <p className="text-[10px] font-semibold tabular-nums text-[#64748b]">
+              To pay {formatAmount(pendingTotal)} · To receive {formatAmount(receivableTotal)}
+            </p>
+          </div>
           {relevantSettlements.length ? (
-            <div className={`mt-2 space-y-1.5 border-t pt-2 ${pendingTotal > 0.01 || receivableTotal > 0.01 ? 'border-[#ead4bb]' : 'border-[#bbf7d0]'}`}>
+            <div className="mt-2 grid gap-2 md:grid-cols-2">
               {relevantSettlements.map((suggestion, index) => {
                 const incoming = suggestion.to === currentUser;
                 return (
-                  <div key={`${suggestion.from}:${suggestion.to}:${index}`} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#ead4bb] bg-white px-2.5 py-1.5">
+                  <div key={`${suggestion.from}:${suggestion.to}:${index}`} className="flex min-w-0 items-center justify-between gap-2 rounded-xl border border-[#ead4bb] bg-white px-3 py-2">
                     <button type="button" onClick={() => onOpenTransfer(suggestion)} disabled={transferLocked} className="min-w-0 text-left disabled:opacity-50">
-                      <p className="text-xs font-medium text-[#905a28]">{incoming ? 'To receive from' : 'To pay'}</p>
-                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <span className="block text-[10px] text-[#905a28]">{incoming ? 'To receive from' : 'To pay'}</span>
+                      <span className="mt-1 flex flex-wrap items-center gap-2 text-xs font-semibold text-[#75431e]">
                         <MemberTag name={incoming ? suggestion.from : suggestion.to} colors={colors} small />
-                        <span className="text-sm font-semibold tabular-nums text-[#75431e]">{formatAmount(suggestion.amount)}</span>
-                      </div>
+                        <span className="tabular-nums">{formatAmount(suggestion.amount)}</span>
+                      </span>
                     </button>
-                    <button
-                      type="button"
-                      disabled={transferLocked}
-                      onClick={() => onSettleSuggestion(suggestion)}
-                      className={`${primaryButton} !px-3 !py-2 !text-xs`}
-                    >
+                    <button type="button" disabled={transferLocked} onClick={() => onSettleSuggestion(suggestion)} className={`${primaryButton} !px-3 !py-2 !text-xs`}>
                       {incoming ? 'Received' : 'Settle'}
                     </button>
                   </div>
                 );
               })}
             </div>
-          ) : <p className="mt-2 border-t border-[#bbf7d0] pt-2 text-sm font-medium text-[#166534]">You’re all settled up.</p>}
+          ) : <p className="mt-2 text-xs font-medium text-[#166534]">You’re all settled up.</p>}
         </section>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -145,6 +236,7 @@ export default function BalancesSidebar({
   totalPaid,
   totalShare,
   netCashFlow,
+  settlementProgress,
   settlements,
   currentUser,
   formatAmount,
@@ -276,8 +368,8 @@ export default function BalancesSidebar({
   };
 
   return (
-    <aside className="min-w-0 space-y-3 sm:space-y-4">
-      <section className={cardClass}>
+    <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+      <section id="balances" className={`${cardClass} scroll-mt-24`}>
         <CardHeading
           title="Balances"
           right={(
@@ -291,6 +383,24 @@ export default function BalancesSidebar({
             </button>
           )}
         />
+        <div className="px-3 pt-3 sm:px-4">
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[#475569]">Group settlement progress</span>
+            <span className="shrink-0 tabular-nums text-[#64748b]">
+              {settlementProgress.percentage}% settled · {formatAmount(settlementProgress.settledAmount)} / {formatAmount(settlementProgress.totalAmount)}
+            </span>
+          </div>
+          <div
+            role="progressbar"
+            aria-label="Group settlement progress"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={settlementProgress.percentage}
+            className="h-2 overflow-hidden rounded-full bg-[#f1f5f9]"
+          >
+            <div className="h-full rounded-full bg-[#0f766e] transition-[width]" style={{ width: `${settlementProgress.percentage}%` }} />
+          </div>
+        </div>
         <div className="space-y-1.5 p-3 sm:p-4">
           {unsettledMembers.map(renderBalanceCard)}
           {settledMembers.length > 0 && (
@@ -306,7 +416,7 @@ export default function BalancesSidebar({
         </div>
       </section>
 
-      <section className={cardClass}>
+      <section id="members" className={`${cardClass} scroll-mt-24`}>
         <CardHeading title={`Members (${members.length})`} />
         <div className="p-3 sm:p-4">
           {colorNotice && <p role="status" className="mb-3 rounded-md border border-[#e4dccb] bg-[#faf7ef] px-3 py-2 text-xs text-[#6b5e45]">{colorNotice}</p>}
@@ -326,7 +436,7 @@ export default function BalancesSidebar({
           </form>
           <div className="divide-y divide-[#e2e8f0]">
             {members.map((name) => (
-              <div key={name} className="py-3 first:pt-0 last:pb-0">
+              <div key={name} className="rounded-lg border border-[#e6e3dc] bg-white p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <MemberTag name={name} colors={colors} />
@@ -432,6 +542,6 @@ export default function BalancesSidebar({
           </div>
         </div>
       </section>
-    </aside>
+    </div>
   );
 }

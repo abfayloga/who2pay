@@ -5,7 +5,10 @@ export function calculateFinancials(members, expenses) {
   const totalPaid = {};
   const totalShare = {};
   const totalSettled = {};
+  const settledExpenseShare = {};
   const netCashFlow = {};
+  let settleableShareCents = 0;
+  let settledShareCents = 0;
   const expensesById = new Map(expenses.map((expense) => [String(expense.id), expense]));
 
   members.forEach((member) => {
@@ -13,6 +16,7 @@ export function calculateFinancials(members, expenses) {
     totalPaid[member] = 0;
     totalShare[member] = 0;
     totalSettled[member] = 0;
+    settledExpenseShare[member] = 0;
     netCashFlow[member] = 0;
   });
 
@@ -107,8 +111,14 @@ export function calculateFinancials(members, expenses) {
     splitMembers.forEach((person) => {
       const share = Number(shares[person]) || 0;
       if (totalShare[person] !== undefined) totalShare[person] += share;
+      if (!payerNames.has(person)) {
+        const shareCents = Math.round(share * 100);
+        settleableShareCents += shareCents;
+        if (settledMembers.has(person)) settledShareCents += shareCents;
+      }
       if (balances[person] !== undefined) balances[person] -= share;
       if (settledMembers.has(person)) {
+        if (settledExpenseShare[person] !== undefined) settledExpenseShare[person] += share;
         if (totalSettled[person] !== undefined) totalSettled[person] += share;
         if (payerNames.has(person)) return;
 
@@ -134,8 +144,29 @@ export function calculateFinancials(members, expenses) {
     totalPaid[member] = Math.round(totalPaid[member] * 100) / 100;
     totalShare[member] = Math.round(totalShare[member] * 100) / 100;
     totalSettled[member] = Math.round(totalSettled[member] * 100) / 100;
+    settledExpenseShare[member] = Math.round(settledExpenseShare[member] * 100) / 100;
     netCashFlow[member] = netCashFlow[member] / 100;
   });
+
+  const memberSettlementProgress = Object.fromEntries(members.map((member) => {
+    const totalAmount = totalShare[member] || 0;
+    const settledAmount = settledExpenseShare[member] || 0;
+    return [member, {
+      settledAmount,
+      totalAmount,
+      percentage: totalAmount > 0
+        ? Math.min(100, Math.round((settledAmount / totalAmount) * 100))
+        : 0,
+    }];
+  }));
+
+  const settlementProgress = {
+    settledAmount: settledShareCents / 100,
+    totalAmount: settleableShareCents / 100,
+    percentage: settleableShareCents > 0
+      ? Math.min(100, Math.round((settledShareCents / settleableShareCents) * 100))
+      : 100,
+  };
 
   // 3. Debt Minimization Algorithm
   const debtors = [];
@@ -174,7 +205,16 @@ export function calculateFinancials(members, expenses) {
     if (creditorList[j].amount < 0.01) j++;
   }
 
-  return { balances, totalPaid, totalShare, totalSettled, netCashFlow, settlements };
+  return {
+    balances,
+    totalPaid,
+    totalShare,
+    totalSettled,
+    memberSettlementProgress,
+    netCashFlow,
+    settlementProgress,
+    settlements,
+  };
 }
 
 export function getSettledMemberIds(expense, entries = []) {

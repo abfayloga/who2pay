@@ -7,12 +7,14 @@ import {
   FileText,
   MoreHorizontal,
   Pencil,
+  Plus,
   Search,
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
 import { formatCompactDate, formatDate, todayIsoDate, toIsoDate } from '../utils/formatDate';
 import { getSettledMemberIds } from '../utils/settlement';
+import { sortTransactionsByDate } from '../utils/sortTransactions.js';
 import { getExpenseShares } from '../utils/splitShares';
 import { EXPORT_HEADERS, TABLE_HEADERS, exportRowForTransaction, parseImportedTransactions, tableRowForTransaction, getPayers } from '../utils/tableTransactions';
 import { cardClass, fieldClass, primaryButton, secondaryButton } from '../utils/uiClasses';
@@ -49,13 +51,19 @@ export default function TransactionList({
   onImport,
   onSetParticipantsSettled,
   currentUser,
+  onAddExpense,
+  inlineForm,
 }) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [memberFilter, setMemberFilter] = useState('ALL');
+  const [payerFilter, setPayerFilter] = useState('ALL');
+  const [participantFilter, setParticipantFilter] = useState('ALL');
+  const [settlementStatusFilter, setSettlementStatusFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('EXPENSE');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [minimumAmount, setMinimumAmount] = useState('');
+  const [maximumAmount, setMaximumAmount] = useState('');
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [importSaving, setImportSaving] = useState(false);
@@ -64,29 +72,65 @@ export default function TransactionList({
   const [splitBreakdownExpenseId, setSplitBreakdownExpenseId] = useState(null);
   const [mobileMenuExpenseId, setMobileMenuExpenseId] = useState(null);
   const [participantPopover, setParticipantPopover] = useState(null);
+  const [showSettled, setShowSettled] = useState(false);
+  const [viewAll, setViewAll] = useState(false);
 
-  const hasFilters = Boolean(searchQuery || startDate || endDate || memberFilter !== 'ALL' || typeFilter !== 'EXPENSE');
-  const filteredExpenses = expenses.filter((expense) => {
+  const isExpenseSettled = (expense) => {
+    if (expense.isSettlement) return false;
+    const participants = [...new Set(expense.splitWith || [])];
+    if (!participants.length) return false;
+    const settledMembers = new Set(getSettledMemberIds(expense, expenses));
+    return participants.every((member) => settledMembers.has(member));
+  };
+
+  const activeFilterCount = [
+    payerFilter !== 'ALL',
+    participantFilter !== 'ALL',
+    settlementStatusFilter !== 'ALL',
+    typeFilter !== 'EXPENSE',
+    Boolean(startDate),
+    Boolean(endDate),
+    Boolean(minimumAmount),
+    Boolean(maximumAmount),
+    showSettled,
+  ].filter(Boolean).length;
+  const hasFilters = Boolean(searchQuery || activeFilterCount);
+  const filteredExpenses = sortTransactionsByDate(expenses).filter((expense) => {
     if (expense.internalSettlementOffset) return false;
     const payers = getPayers(expense).map((payer) => payer.member);
     const splitMembers = expense.splitWith || [];
     const query = searchQuery.trim().toLowerCase();
     const matchesSearch = !query || [expense.desc || '', ...payers, ...splitMembers]
       .some((value) => String(value).toLowerCase().includes(query));
-    const matchesMember = memberFilter === 'ALL' || payers.includes(memberFilter) || splitMembers.includes(memberFilter);
+    const matchesPayer = payerFilter === 'ALL' || payers.includes(payerFilter);
+    const matchesParticipant = participantFilter === 'ALL' || splitMembers.includes(participantFilter);
     const matchesType = typeFilter === 'ALL' || (typeFilter === 'SETTLEMENT' ? expense.isSettlement : !expense.isSettlement);
+    const settled = Boolean(expense.isSettlement) || isExpenseSettled(expense);
+    const matchesSettlementStatus = settlementStatusFilter === 'ALL'
+      || (settlementStatusFilter === 'SETTLED' ? settled : !settled);
     const date = toIsoDate(expense.datetime);
-    return matchesSearch && matchesMember && matchesType
+    const amount = Number(expense.amount) || 0;
+    return matchesSearch && matchesPayer && matchesParticipant && matchesType && matchesSettlementStatus
+      && (showSettled || expense.isSettlement || !settled || settlementStatusFilter === 'SETTLED')
       && (!startDate || (date && date >= startDate))
-      && (!endDate || (date && date <= endDate));
+      && (!endDate || (date && date <= endDate))
+      && (!minimumAmount || amount >= Number(minimumAmount))
+      && (!maximumAmount || amount <= Number(maximumAmount));
   });
+  const visibleExpenses = viewAll ? filteredExpenses : filteredExpenses.slice(0, 8);
 
   const clearFilters = () => {
     setSearchQuery('');
-    setMemberFilter('ALL');
+    setPayerFilter('ALL');
+    setParticipantFilter('ALL');
+    setSettlementStatusFilter('ALL');
     setTypeFilter('EXPENSE');
     setStartDate('');
     setEndDate('');
+    setMinimumAmount('');
+    setMaximumAmount('');
+    setShowSettled(false);
+    setViewAll(false);
   };
 
   const importPreview = parseImportedTransactions(importText, members);
@@ -100,20 +144,12 @@ export default function TransactionList({
     ? getSettledMemberIds(participantPopoverExpense, expenses)
     : [];
 
-  const isExpenseSettled = (expense) => {
-    if (expense.isSettlement) return false;
-    const participants = [...new Set(expense.splitWith || [])];
-    if (!participants.length) return false;
-    const settledMembers = new Set(getSettledMemberIds(expense, expenses));
-    return participants.every((member) => settledMembers.has(member));
-  };
-
   const renderSplitMembers = (expense) => {
     const splitNames = [...new Set(expense.splitWith || [])];
     const shares = getExpenseShares(expense);
     const breakdown = splitNames.map((name) => `${name}: ${formatAmount(shares[name] || 0)}`).join('\n');
     const openBreakdown = () => setSplitBreakdownExpenseId(expense.id);
-    const breakdownButtonClass = 'max-w-full truncate rounded-full border border-[#99f6e4] bg-[#f0fdfa] px-2 py-0.5 text-[11px] font-medium leading-4 text-[#0f766e] hover:bg-[#ccfbf1]';
+    const breakdownButtonClass = 'max-w-full whitespace-normal break-words rounded-full border border-[#99f6e4] bg-[#f0fdfa] px-2 py-0.5 text-[11px] font-medium leading-4 text-[#0f766e] hover:bg-[#ccfbf1]';
     const everyoneIncluded = members.length > 0
       && splitNames.length === members.length
       && members.every((name) => splitNames.includes(name));
@@ -162,7 +198,7 @@ export default function TransactionList({
         <div className="hidden min-w-0 flex-nowrap items-center gap-1 overflow-hidden md:flex">
           {renderPills(orderedNames.length <= 3 ? 3 : 2)}
         </div>
-        <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden md:hidden">
+        <div className="flex min-w-0 flex-wrap items-center gap-1 overflow-visible md:hidden">
           {renderPills(1)}
         </div>
       </>
@@ -326,6 +362,15 @@ export default function TransactionList({
           </div>
         </div>
         <div className="relative flex items-center gap-1 md:hidden">
+          <button
+            type="button"
+            onClick={() => setViewingExpenseId(expense.id)}
+            aria-label="View details"
+            title="View details"
+            className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f766e]"
+          >
+            <Eye className="h-4 w-4" />
+          </button>
           {settlementControl}
           <button
             type="button"
@@ -344,23 +389,126 @@ export default function TransactionList({
   };
 
   return (
-    <section className={cardClass}>
-      <CardHeading
-        title={`Transactions (${filteredExpenses.length})`}
-        right={(
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => { setImportOpen((open) => !open); setImportMessage(''); }} className={secondaryButton} aria-expanded={importOpen}>
-              <ClipboardPaste className="h-4 w-4" /> Import table
-            </button>
-            <button type="button" onClick={handleExportCsv} disabled={!filteredExpenses.length} className={secondaryButton} title="Download a CSV of filtered transactions">
-              <FileSpreadsheet className="h-4 w-4" /> CSV
-            </button>
-            <button type="button" onClick={handleExportPdf} disabled={!filteredExpenses.length} className={secondaryButton} title="Open a print view and select Save as PDF">
-              <FileText className="h-4 w-4" /> PDF
-            </button>
+    <div className="space-y-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94a3b8]" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            placeholder="Search transactions..."
+            aria-label="Search transactions"
+            className={`${fieldClass} w-full pl-9`}
+          />
+        </div>
+        <div className="flex shrink-0 items-center justify-end gap-2">
+          <button
+            type="button"
+            aria-label="Toggle transaction filters"
+            title="Filters"
+            aria-expanded={filtersOpen}
+            aria-controls="transaction-filters"
+            onClick={() => setFiltersOpen((open) => !open)}
+            className={`inline-flex h-10 items-center justify-center gap-2 rounded-lg border px-3 text-xs font-semibold transition ${filtersOpen || activeFilterCount ? 'border-[#0f766e] bg-[#f0fdfa] text-[#0f766e]' : 'border-[#cbd5e1] bg-white text-[#475569] hover:bg-[#f8fafc]'}`}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            <span>Filter</span>
+            {activeFilterCount > 0 && <span className="tabular-nums">{activeFilterCount}</span>}
+          </button>
+          <button type="button" onClick={onAddExpense} className={primaryButton}>
+            <Plus className="h-4 w-4" /> Add expense
+          </button>
+        </div>
+      </div>
+      {filtersOpen && (
+        <div id="transaction-filters" className="grid gap-3 rounded-2xl bg-white p-3 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
+          <select aria-label="Filter by payer" value={payerFilter} onChange={(event) => setPayerFilter(event.target.value)} className={fieldClass}>
+            <option value="ALL">All payers</option>
+            {members.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+          <select aria-label="Filter by participant" value={participantFilter} onChange={(event) => setParticipantFilter(event.target.value)} className={fieldClass}>
+            <option value="ALL">All participants</option>
+            {members.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+          <select aria-label="Filter by settlement status" value={settlementStatusFilter} onChange={(event) => setSettlementStatusFilter(event.target.value)} className={fieldClass}>
+            <option value="ALL">Any settlement status</option>
+            <option value="UNSETTLED">Unsettled</option>
+            <option value="SETTLED">Settled</option>
+          </select>
+          <select aria-label="Filter by transaction type" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className={fieldClass}>
+            <option value="ALL">All transactions</option>
+            <option value="EXPENSE">Expenses only</option>
+            <option value="SETTLEMENT">Settlements only</option>
+          </select>
+          <DateField id="filter-start" label="From" value={startDate} onChange={setStartDate} />
+          <DateField id="filter-end" label="To" value={endDate} onChange={setEndDate} />
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={minimumAmount}
+            onChange={(event) => setMinimumAmount(event.target.value)}
+            placeholder="Minimum amount"
+            aria-label="Minimum transaction amount"
+            className={fieldClass}
+          />
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={maximumAmount}
+            onChange={(event) => setMaximumAmount(event.target.value)}
+            placeholder="Maximum amount"
+            aria-label="Maximum transaction amount"
+            className={fieldClass}
+          />
+          <div className="flex items-center justify-between gap-2 sm:col-span-2 lg:col-span-4">
+            <button type="button" onClick={clearFilters} disabled={!hasFilters} className="text-xs font-semibold text-[#0f766e] hover:underline disabled:opacity-40">Reset filters</button>
+            <button type="button" onClick={() => setFiltersOpen(false)} className="text-xs font-medium text-[#475569] hover:underline">Done</button>
           </div>
-        )}
-      />
+        </div>
+      )}
+      {inlineForm}
+      <section id="transactions" className={`${cardClass} scroll-mt-24`}>
+        <CardHeading
+          title={`Transactions (${filteredExpenses.length})`}
+          right={(
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => { setImportOpen((open) => !open); setImportMessage(''); }} className={secondaryButton} aria-expanded={importOpen}>
+                <ClipboardPaste className="h-4 w-4" /> Import table
+              </button>
+              <button type="button" onClick={handleExportCsv} disabled={!filteredExpenses.length} className={secondaryButton} title="Download a CSV of filtered transactions">
+                <FileSpreadsheet className="h-4 w-4" /> CSV
+              </button>
+              <button type="button" onClick={handleExportPdf} disabled={!filteredExpenses.length} className={secondaryButton} title="Open a print view and select Save as PDF">
+                <FileText className="h-4 w-4" /> PDF
+              </button>
+            </div>
+          )}
+        />
+        <div className="flex items-center justify-between gap-2 px-4 py-2">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={showSettled}
+            onClick={() => setShowSettled((visible) => !visible)}
+            className="inline-flex items-center gap-2 text-xs font-medium text-[#475569]"
+          >
+            <span className={`relative h-5 w-9 rounded-full transition ${showSettled ? 'bg-[#0f766e]' : 'bg-[#cbd5e1]'}`}>
+              <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition ${showSettled ? 'left-[18px]' : 'left-0.5'}`} />
+            </span>
+            Show settled
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewAll((expanded) => !expanded)}
+            disabled={filteredExpenses.length <= 8 && !viewAll}
+            className="text-xs font-semibold text-[#0f766e] hover:underline disabled:cursor-default disabled:text-[#94a3b8] disabled:no-underline"
+          >
+            {viewAll ? 'Show less' : 'View all'}
+          </button>
+        </div>
       {importOpen && (
         <div className="space-y-2 border-b border-[#e6e3dc] bg-[#faf9f6] px-3 py-3 sm:px-4 sm:py-4">
           <h3 className="text-sm font-semibold text-[#0f172a]">Import table</h3>
@@ -413,68 +561,7 @@ export default function TransactionList({
           </div>
         </div>
       )}
-      {importMessage && <p role="status" className="border-b border-[#e6e3dc] px-5 py-3 text-sm text-[#0f766e]">{importMessage}</p>}
-      <div className="border-b border-[#e6e3dc] px-3 py-2.5 sm:px-4 sm:py-3">
-        <div className="flex items-center gap-2">
-          <div className="relative min-w-0 flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94a3b8]" />
-            <input
-              type="search"
-              aria-label="Search transactions"
-              placeholder="Search transactions"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              className={`${fieldClass} pl-9`}
-            />
-          </div>
-          <button
-            type="button"
-            aria-label="Toggle transaction filters"
-            title="Filters"
-            aria-expanded={filtersOpen}
-            aria-controls="transaction-filters"
-            onClick={() => setFiltersOpen((open) => !open)}
-            className={`relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition ${filtersOpen || hasFilters ? 'border-[#0f766e] bg-[#f0fdfa] text-[#0f766e]' : 'border-[#cbd5e1] bg-white text-[#475569] hover:bg-[#f8fafc]'}`}
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-            {hasFilters && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#0f766e]" />}
-          </button>
-        </div>
-        {filtersOpen && (
-          <div id="transaction-filters" className="mt-3 space-y-3 rounded-lg border border-[#e6e3dc] bg-[#faf9f6] p-3">
-            <div className="grid min-w-0 gap-2 sm:grid-cols-2">
-              <select aria-label="Filter by member" value={memberFilter} onChange={(event) => setMemberFilter(event.target.value)} className={fieldClass}>
-                <option value="ALL">All members</option>
-                {members.map((name) => <option key={name} value={name}>{name}</option>)}
-              </select>
-              <select aria-label="Filter by transaction type" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} className={fieldClass}>
-                <option value="ALL">All transactions</option>
-                <option value="EXPENSE">Expenses only</option>
-                <option value="SETTLEMENT">Settlements only</option>
-              </select>
-              <DateField
-                id="filter-start"
-                label="From"
-                value={startDate}
-                onChange={setStartDate}
-                labelClassName="mb-1 block text-xs text-[#64748b]"
-              />
-              <DateField
-                id="filter-end"
-                label="To"
-                value={endDate}
-                onChange={setEndDate}
-                labelClassName="mb-1 block text-xs text-[#64748b]"
-              />
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <button type="button" onClick={clearFilters} disabled={!hasFilters} className="text-xs font-semibold text-[#0f766e] hover:underline disabled:opacity-40">Reset to expenses only</button>
-              <button type="button" onClick={() => setFiltersOpen(false)} className="text-xs font-medium text-[#475569] hover:underline">Done</button>
-            </div>
-          </div>
-        )}
-      </div>
-
+      {importMessage && <p role="status" className="px-5 py-3 text-xs text-[#0f766e]">{importMessage}</p>}
       {!filteredExpenses.length ? (
         <div className="px-5 py-12 text-center">
           <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-lg bg-[#f1f5f9] text-[#94a3b8]">
@@ -498,14 +585,14 @@ export default function TransactionList({
                 </div>
               </div>
               <div role="rowgroup">
-                {filteredExpenses.map((expense) => {
+                  {visibleExpenses.map((expense) => {
                   const settled = isExpenseSettled(expense);
                   const fullDate = formatDate(expense.datetime);
                   return (
                   <div
                     role="row"
                     key={expense.id}
-                    className={`transaction-grid-row align-center border-b border-[#e2e8f0] transition ${expense.isSettlement ? 'bg-[#eef6f9] hover:bg-[#e4f0f5]' : settled ? 'bg-[#f0fdf4] text-[#64748b] hover:bg-[#ecfdf5]' : 'bg-white hover:bg-[#faf9f6]'} ${editingExpenseId === expense.id ? 'ring-1 ring-inset ring-[#0f766e]' : ''}`}
+                    className={`transaction-grid-row align-center border-b border-[#e2e8f0] bg-white transition hover:bg-[#faf9f6] ${settled ? 'text-[#64748b]' : ''} ${editingExpenseId === expense.id ? 'ring-1 ring-inset ring-[#0f766e]' : ''}`}
                   >
                     <div role="cell" title={fullDate || undefined} className="min-w-0 py-2.5 text-[#64748b]">{formatCompactDate(expense.datetime) || '—'}</div>
                     <div role="cell" className="min-w-0 py-2.5">
@@ -530,21 +617,21 @@ export default function TransactionList({
             </div>
           </div>
           <div className="transaction-mobile-list divide-y divide-[#e2e8f0] md:hidden">
-            {filteredExpenses.map((expense) => {
+            {visibleExpenses.map((expense) => {
               const settled = isExpenseSettled(expense);
               const payers = getPayers(expense);
               return (
-                <article key={expense.id} className={`px-3 py-2.5 ${expense.isSettlement ? 'bg-[#eef6f9]' : settled ? 'bg-[#f0fdf4] text-[#64748b]' : 'bg-white'} ${editingExpenseId === expense.id ? 'ring-1 ring-inset ring-[#0f766e]' : ''}`}>
+                <article key={expense.id} className={`bg-white px-3 py-2.5 ${settled ? 'text-[#64748b]' : ''} ${editingExpenseId === expense.id ? 'ring-1 ring-inset ring-[#0f766e]' : ''}`}>
                   <div className="flex min-w-0 items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <p className={`truncate text-sm font-semibold leading-5 ${settled ? 'text-[#64748b]' : 'text-[#0f172a]'}`} title={expense.desc}>{expense.desc}</p>
-                      <p className="mt-0.5 text-[10px] text-[#64748b]">{formatDate(expense.datetime) || '—'}</p>
+                      <p className={`truncate text-sm font-semibold leading-5 ${settled ? 'text-[#64748b]' : 'text-[#0f172a]'}`} title={expense.desc}>
+                        {expense.desc}<span className="ml-1 font-normal text-[10px] text-[#64748b]">· {formatDate(expense.datetime) || '—'}</span>
+                      </p>
                     </div>
                     <span className="shrink-0 whitespace-nowrap text-right text-sm font-bold tabular-nums">{formatAmount(expense.amount)}</span>
                   </div>
-                  <div className="mt-1.5 flex min-w-0 items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap text-[10px] text-[#64748b]">
-                      <span className="shrink-0">Paid</span>
+                  <div className="mt-1.5 flex min-w-0 flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 whitespace-nowrap text-[10px] text-[#64748b]">
                       {payers.slice(0, 1).map((payer, index) => (
                         <MemberTag key={`${payer.member}-${index}`} name={payer.member} colors={colors} small />
                       ))}
@@ -553,8 +640,8 @@ export default function TransactionList({
                           +{payers.length - 1}
                         </span>
                       )}
-                      <span className="ml-1 shrink-0">Split</span>
-                      <div className="min-w-0 overflow-hidden">{renderSplitMembers(expense)}</div>
+                      <span aria-hidden="true" className="shrink-0 text-[#94a3b8]">→</span>
+                      <div className="min-w-0 max-w-full">{renderSplitMembers(expense)}</div>
                     </div>
                     {actionsFor(expense)}
                   </div>
@@ -607,6 +694,7 @@ export default function TransactionList({
           onClose={() => setParticipantPopover(null)}
         />
       )}
-    </section>
+      </section>
+    </div>
   );
 }
