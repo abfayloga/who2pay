@@ -908,7 +908,7 @@ export default function Room() {
             onCurrencyChange={changeCurrency}
             onOpenActivity={() => setActivityOpen(true)}
           />
-          <div className="grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(360px,0.85fr)] xl:items-start">
+          <div className="room-transaction-balances-grid grid min-w-0 gap-4">
           <TransactionList
             roomName={room.name}
             currency={room.currency || 'PHP'}

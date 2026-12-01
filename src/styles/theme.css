@@ -1,7 +1,9 @@
 /* Shared room surfaces use the same cool-gray and charcoal palette in both themes. */
 body { font-size: 14px; }
+.room-textbox { background-color: #f1f3f4; }
 html.w2p-dark { color-scheme: dark; background: #0f1312; }
 html.w2p-dark body { background: #0f1312; }
+html.w2p-dark .room-textbox { background-color: #252b28 !important; }
 html.w2p-dark [class~="bg-white"] { background-color: #151a19 !important; }
 html.w2p-dark [class~="bg-white/95"] { background-color: rgb(21 26 25 / 95%) !important; }
 html.w2p-dark [class~="bg-[#f7f6f3]"],
@@ -10,6 +12,13 @@ html.w2p-dark [class~="bg-[#faf9f6]"] { background-color: #151a19 !important; }
 html.w2p-dark .overview-metric-panel {
   background-color: #1b2421 !important;
   border: 1px solid #26332e;
+}
+html.w2p-dark .overview-metric-total {
+  background-color: #202321 !important;
+  border: 0;
+}
+html.w2p-dark .balance-row {
+  background-color: #202321 !important;
 }
 html.w2p-dark [class~="bg-[#e5f4ed]"] { background-color: #20352d !important; }
 html.w2p-dark [class~="bg-[#edf0ee]"],
@@ -77,10 +86,10 @@ html.w2p-dark :focus-visible { outline-color: #2dd4bf; }
 /* Use compact, standard, and hero text sizes consistently across the interface. */
 body [class*="text-[9px]"],
 body [class*="text-[10px]"],
+body [class*="text-[11px]"],
 body [class*="text-[12px]"],
 body [class*="text-[13px]"],
-body [class*="text-xs"] { font-size: 11px !important; }
-body [class*="text-[11px]"] { font-size: 11px !important; }
+body [class*="text-xs"] { font-size: 12px !important; }
 body [class*="text-sm"],
 body [class*="text-base"],
 body [class*="text-lg"] { font-size: 14px !important; }
@@ -150,13 +159,20 @@ html.w2p-dark .transaction-mobile-list > article { border-left: 0 !important; }
   max-width: 100%;
   box-sizing: border-box;
   padding-left: 20px;
-  padding-right: 20px;
+  padding-right: 28px;
 }
 
 .transaction-grid {
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
+}
+
+@media (min-width: 1435px) {
+  .room-transaction-balances-grid {
+    grid-template-columns: minmax(0, 2fr) minmax(360px, 1fr);
+    align-items: start;
+  }
 }
 
 .transaction-grid-header {
@@ -178,4 +194,29 @@ html.w2p-dark .transaction-mobile-list > article { border-left: 0 !important; }
 
 html.w2p-dark .transaction-grid-header {
   border-bottom-color: #303036;
+}
+
+.action-menu-hover:hover,
+.action-menu-hover:focus-visible {
+  background-color: #e5f4ed;
+}
+
+.action-menu-danger:hover,
+.action-menu-danger:focus-visible {
+  background-color: #fff1f2;
+}
+
+html.w2p-dark .action-menu-hover:hover,
+html.w2p-dark .action-menu-hover:focus-visible {
+  background-color: #20352d;
+}
+
+html.w2p-dark .action-menu-danger:hover,
+html.w2p-dark .action-menu-danger:focus-visible {
+  background-color: #301b22;
+}
+
+/* Keep focus outlines and shadows while hiding all interface border strokes. */
+#root * {
+  border-color: transparent !important;
 }

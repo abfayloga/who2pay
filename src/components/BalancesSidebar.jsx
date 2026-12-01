@@ -121,7 +121,7 @@ export function GroupSummary({
               Paid {formatAmount(currentUserSpent)}
             </span>
           </section>
-          <section className="overview-metric-panel min-w-0 rounded-2xl bg-[#faf9f6] p-3 shadow-sm sm:p-4" aria-label="Total group expenses">
+          <section className="overview-metric-panel overview-metric-total min-w-0 rounded-2xl bg-[#faf9f6] p-3 shadow-sm sm:p-4" aria-label="Total group expenses">
             <h3 className="text-[10px] font-semibold uppercase tracking-wide text-[#64748b]">Total group expenses</h3>
             <p className="mt-1 truncate text-lg font-bold tracking-tight tabular-nums text-[#0f172a] sm:text-2xl">{formatAmount(totalExpenses)}</p>
             <span className="mt-2 inline-flex rounded-full bg-[#e5f4ed] px-2.5 py-1 text-[10px] font-semibold text-[#17694f] sm:text-xs">
@@ -310,7 +310,7 @@ export default function BalancesSidebar({
     const breakdownTooltip = `Spent: ${formatAmount(spent)} · Share: ${formatAmount(share)} · ${cashFlowLabel}: ${netCashFlowLabel} · Current Balance: ${signedBalance}`;
     const breakdownTooltipId = `balance-breakdown-tooltip-${members.indexOf(name)}`;
     return (
-      <div key={name} className="rounded-lg border border-[#e6e3dc] bg-[#faf9f6] px-3 py-2.5">
+      <div key={name} className="balance-row rounded-lg border border-[#e6e3dc] bg-[#faf9f6] px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
           <MemberTag name={name} colors={colors} small />
           <span className={`text-sm font-semibold tabular-nums ${balance > 0.01 ? 'text-[#047857]' : balance < -0.01 ? 'text-[#be123c]' : 'text-[#64748b]'}`}>

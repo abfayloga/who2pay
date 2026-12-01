@@ -118,6 +118,9 @@ export default function TransactionList({
       && (!maximumAmount || amount <= Number(maximumAmount));
   });
   const visibleExpenses = viewAll ? filteredExpenses : filteredExpenses.slice(0, 8);
+  const settledTransactionCount = filteredExpenses.filter(
+    (expense) => expense.isSettlement || isExpenseSettled(expense),
+  ).length;
 
   const clearFilters = () => {
     setSearchQuery('');
@@ -318,17 +321,24 @@ export default function TransactionList({
       setMobileMenuExpenseId(null);
       action();
     };
+    const visibleExpenseIndex = visibleExpenses.findIndex(
+      (visibleExpense) => String(visibleExpense.id) === String(expense.id),
+    );
+    const opensMenuAbove = visibleExpenseIndex >= visibleExpenses.length - 3;
     const moreActionsMenu = (
-      <div role="menu" className="absolute right-0 top-full z-30 mt-1 min-w-40 rounded-lg border border-[#e6e3dc] bg-white p-1 shadow-lg">
-        <button type="button" role="menuitem" onClick={() => closeMenu(() => setViewingExpenseId(expense.id))} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-[#334155] hover:bg-[#f1f5f9]">
+      <div
+        role="menu"
+        className={`absolute right-0 z-30 min-w-40 rounded-lg border border-[#e6e3dc] bg-white p-1 shadow-lg ${opensMenuAbove ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+      >
+        <button type="button" role="menuitem" onClick={() => closeMenu(() => setViewingExpenseId(expense.id))} className="action-menu-hover flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-[#334155]">
           <Eye className="h-4 w-4" /> View details
         </button>
         {!expense.isSettlement && (
-          <button type="button" role="menuitem" onClick={() => closeMenu(() => onEdit(expense))} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-[#334155] hover:bg-[#f1f5f9]">
+          <button type="button" role="menuitem" onClick={() => closeMenu(() => onEdit(expense))} className="action-menu-hover flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-[#334155]">
             <Pencil className="h-4 w-4" /> Edit
           </button>
         )}
-        <button type="button" role="menuitem" onClick={() => closeMenu(() => onDelete(expense.id))} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-[#be123c] hover:bg-[#fff1f2]">
+        <button type="button" role="menuitem" onClick={() => closeMenu(() => onDelete(expense.id))} className="action-menu-danger flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-[#be123c]">
           <Trash2 className="h-4 w-4" /> Delete
         </button>
       </div>
@@ -354,7 +364,7 @@ export default function TransactionList({
               aria-label={`More actions for ${expense.desc || 'transaction'}`}
               aria-expanded={String(mobileMenuExpenseId) === String(expense.id)}
               title="More actions"
-              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f172a]"
+              className="action-menu-hover inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[#64748b] hover:text-[#0f172a]"
             >
               <MoreHorizontal className="h-4 w-4" />
             </button>
@@ -378,7 +388,7 @@ export default function TransactionList({
             aria-label={`More actions for ${expense.desc || 'transaction'}`}
             aria-expanded={String(mobileMenuExpenseId) === String(expense.id)}
             title="More actions"
-            className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg text-[#64748b] hover:bg-[#f1f5f9] hover:text-[#0f172a]"
+            className="action-menu-hover inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg text-[#64748b] hover:text-[#0f172a]"
           >
             <MoreHorizontal className="h-5 w-5" />
           </button>
@@ -390,7 +400,7 @@ export default function TransactionList({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex">
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94a3b8]" />
           <input
@@ -402,24 +412,22 @@ export default function TransactionList({
             className={`${fieldClass} w-full pl-9`}
           />
         </div>
-        <div className="flex shrink-0 items-center justify-end gap-2">
-          <button
-            type="button"
-            aria-label="Toggle transaction filters"
-            title="Filters"
-            aria-expanded={filtersOpen}
-            aria-controls="transaction-filters"
-            onClick={() => setFiltersOpen((open) => !open)}
-            className={`inline-flex h-10 items-center justify-center gap-2 rounded-lg border px-3 text-xs font-semibold transition ${filtersOpen || activeFilterCount ? 'border-[#0f766e] bg-[#f0fdfa] text-[#0f766e]' : 'border-[#cbd5e1] bg-white text-[#475569] hover:bg-[#f8fafc]'}`}
-          >
-            <SlidersHorizontal className="h-4 w-4" />
-            <span>Filter</span>
-            {activeFilterCount > 0 && <span className="tabular-nums">{activeFilterCount}</span>}
-          </button>
-          <button type="button" onClick={onAddExpense} className={primaryButton}>
-            <Plus className="h-4 w-4" /> Add expense
-          </button>
-        </div>
+        <button
+          type="button"
+          aria-label="Toggle transaction filters"
+          title="Filters"
+          aria-expanded={filtersOpen}
+          aria-controls="transaction-filters"
+          onClick={() => setFiltersOpen((open) => !open)}
+          className={`inline-flex h-10 shrink-0 translate-y-px items-center justify-center gap-2 rounded-lg border px-3 text-xs font-semibold transition ${filtersOpen || activeFilterCount ? 'border-[#0f766e] bg-[#f0fdfa] text-[#0f766e]' : 'border-[#cbd5e1] bg-white text-[#475569] hover:bg-[#f8fafc]'}`}
+        >
+          <SlidersHorizontal className="h-4 w-4" />
+          <span>Filter</span>
+          {activeFilterCount > 0 && <span className="tabular-nums">{activeFilterCount}</span>}
+        </button>
+        <button type="button" onClick={onAddExpense} className={`${primaryButton} col-span-2 w-full whitespace-nowrap sm:ml-auto sm:w-auto`}>
+          <Plus className="h-4 w-4" /> Add expense
+        </button>
       </div>
       {filtersOpen && (
         <div id="transaction-filters" className="grid gap-3 rounded-2xl bg-white p-3 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -649,6 +657,22 @@ export default function TransactionList({
               );
             })}
           </div>
+          {!viewAll && filteredExpenses.length > visibleExpenses.length && (
+            <div className="flex justify-center px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setViewAll(true)}
+                className="rounded-md px-3 py-2 text-xs font-semibold text-[#0f766e] transition hover:bg-[#f0fdfa]"
+              >
+                View all {filteredExpenses.length} transactions
+              </button>
+            </div>
+          )}
+          {viewAll && filteredExpenses.length > 0 && (
+            <p role="status" className="px-4 pb-3 pt-1 text-center text-xs text-[#64748b]">
+              End of transactions · {settledTransactionCount} out of {filteredExpenses.length} transactions settled
+            </p>
+          )}
         </>
       )}
 
