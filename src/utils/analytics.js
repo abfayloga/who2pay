@@ -56,7 +56,6 @@ export function buildAnalyticsData(expenses, viewer = '') {
   const expensesById = new Map(transactions.map((expense) => [String(expense.id), expense]));
   const dailyByDate = new Map();
   let totalExpensesCents = 0;
-  let totalPaidCents = 0;
   let totalSettledCents = 0;
   let viewerShareCents = 0;
   let viewerPaidCents = 0;
@@ -69,7 +68,6 @@ export function buildAnalyticsData(expenses, viewer = '') {
     const isSettlement = Boolean(expense.isSettlement);
     if (!isSettlement) {
       totalExpensesCents += amountCents;
-      totalPaidCents += payerAmounts(expense);
       viewerShareCents += Math.max(0, amountInCents(getExpenseShares(expense)[viewer]));
       viewerPaidCents += payerAmountsForMember(expense, viewer);
     }
@@ -128,7 +126,6 @@ export function buildAnalyticsData(expenses, viewer = '') {
 
   return {
     totalExpenses: totalExpensesCents / 100,
-    totalPaid: totalPaidCents / 100,
     totalSettled: totalSettledCents / 100,
     viewerShare: viewerShareCents / 100,
     viewerPaid: viewerPaidCents / 100,

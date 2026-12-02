@@ -7,13 +7,12 @@ export default function AnalyticsModal({ expenses, currentUser, formatAmount, on
   const analytics = useMemo(() => buildAnalyticsData(expenses, currentUser), [expenses, currentUser]);
   const summaryMetrics = [
     { id: 'expenses', label: 'Expenses', primaryLabel: 'Room', primary: analytics.totalExpenses, secondaryLabel: 'Your share', secondary: analytics.viewerShare },
-    { id: 'paid', label: 'Paid', primaryLabel: 'You paid', primary: analytics.viewerPaid, secondaryLabel: 'Room paid', secondary: analytics.totalPaid },
+    { id: 'paid', label: 'Paid', primaryLabel: 'You paid', primary: analytics.viewerPaid },
     { id: 'settled', label: 'Settled', primaryLabel: 'Room', primary: analytics.totalSettled, secondaryLabel: 'You settled', secondary: analytics.viewerSettled },
   ];
   const comparisonMetrics = [
     { id: 'room-expenses', label: 'Room expenses', value: analytics.totalExpenses, color: '#0f766e' },
     { id: 'your-share', label: 'Your share', value: analytics.viewerShare, color: '#2dd4bf' },
-    { id: 'room-paid', label: 'Room paid', value: analytics.totalPaid, color: '#3b82f6' },
     { id: 'you-paid', label: 'You paid', value: analytics.viewerPaid, color: '#93c5fd' },
     { id: 'room-settled', label: 'Room settled', value: analytics.totalSettled, color: '#10b981' },
     { id: 'you-settled', label: 'You settled', value: analytics.viewerSettled, color: '#a855f7' },
@@ -51,10 +50,12 @@ export default function AnalyticsModal({ expenses, currentUser, formatAmount, on
               <span className="truncate text-[10px] font-medium text-[#64748b]">{metric.primaryLabel}</span>
               <strong className="truncate text-base font-bold tabular-nums text-[#0f172a]">{formatAmount(metric.primary)}</strong>
             </p>
-            <p className="mt-1 flex min-w-0 items-baseline justify-between gap-2">
-              <span className="truncate text-[10px] font-medium text-[#64748b]">{metric.secondaryLabel}</span>
-              <span className="truncate text-xs font-semibold tabular-nums text-[#475569]">{formatAmount(metric.secondary)}</span>
-            </p>
+            {metric.secondaryLabel && (
+              <p className="mt-1 flex min-w-0 items-baseline justify-between gap-2">
+                <span className="truncate text-[10px] font-medium text-[#64748b]">{metric.secondaryLabel}</span>
+                <span className="truncate text-xs font-semibold tabular-nums text-[#475569]">{formatAmount(metric.secondary)}</span>
+              </p>
+            )}
           </div>
         ))}
       </div>

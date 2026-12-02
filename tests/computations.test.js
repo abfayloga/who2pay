@@ -244,7 +244,6 @@ test('analytics return room and viewer totals and daily settled amounts', () => 
   const analytics = buildAnalyticsData(expenses, 'A');
 
   assert.equal(analytics.totalExpenses, 100);
-  assert.equal(analytics.totalPaid, 100);
   assert.equal(analytics.totalSettled, 60);
   assert.equal(analytics.viewerShare, 20);
   assert.equal(analytics.viewerPaid, 70);
