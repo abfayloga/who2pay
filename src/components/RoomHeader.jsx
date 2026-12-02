@@ -1,10 +1,12 @@
-import { Check, Copy, Monitor, Moon, Sun, Wallet } from 'lucide-react';
+import { Check, ChevronDown, Copy, Monitor, Moon, Sun, Wallet } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { memberColor } from '../utils/memberColor';
 import { secondaryButton } from '../utils/uiClasses';
 
 export default function RoomHeader({
   roomName,
   currentUser,
+  colors,
   onSwitchUser,
   copied,
   onCopyLink,
@@ -45,10 +47,17 @@ export default function RoomHeader({
           <button
             type="button"
             onClick={onSwitchUser}
-            className="max-w-[104px] truncate rounded-full border border-[#e6e3dc] bg-[#faf9f6] px-2.5 py-2 text-[9px] font-semibold text-[#334155] sm:max-w-none sm:px-3 sm:text-xs"
+            aria-label={`Viewing as ${currentUser}`}
+            className="inline-flex max-w-[112px] min-w-0 items-center gap-1.5 rounded-full border border-[#e6e3dc] bg-[#faf9f6] px-2 py-2 text-xs font-semibold text-[#334155] sm:max-w-none sm:px-3"
             title={`Viewing as ${currentUser}. Switch member`}
           >
-            Viewing as <span className="text-[#0f766e]">{currentUser}</span>
+            <span
+              aria-hidden="true"
+              className="h-2 w-2 shrink-0 rounded-full"
+              style={{ backgroundColor: memberColor(currentUser, colors) }}
+            />
+            <span className="truncate">{currentUser}</span>
+            <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
           </button>
         </div>
       </div>

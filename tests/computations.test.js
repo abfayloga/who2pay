@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { evaluateAmount } from '../src/utils/amountExpression.js';
+import { evaluateAmount, normalizeAmountExpression } from '../src/utils/amountExpression.js';
 import { formatCurrency } from '../src/utils/currency.js';
 import {
   formatCompactDate,
@@ -29,6 +29,8 @@ import {
 test('amount expressions honor arithmetic precedence and reject invalid input', () => {
   assert.equal(evaluateAmount('12 + 3 * (4 - 1)'), 21);
   assert.equal(evaluateAmount('-(10 / 4)'), -2.5);
+  assert.equal(normalizeAmountExpression('12 + 3 * 4'), '24.00');
+  assert.equal(normalizeAmountExpression('2 + alert(1)'), null);
   assert.equal(evaluateAmount('1 / 0'), null);
   assert.equal(evaluateAmount('2 + alert(1)'), null);
   assert.equal(evaluateAmount('(2 + 3'), null);

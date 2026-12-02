@@ -1,4 +1,4 @@
-import { evaluateAmount } from '../utils/amountExpression';
+import { evaluateAmount, normalizeAmountExpression } from '../utils/amountExpression';
 import { primaryButton, secondaryButton, fieldClass } from '../utils/uiClasses';
 import DateField from './DateField';
 import { ModalFrame } from './roomUi';
@@ -101,13 +101,17 @@ export default function SettlementModal({
           <input
             id="settlement-amount"
             type="text"
-            inputMode="decimal"
+            inputMode="text"
             required
             value={draft.amount}
             onChange={(event) => update({ amount: event.target.value })}
+            onBlur={() => {
+              const normalized = normalizeAmountExpression(draft.amount);
+              if (normalized !== null) update({ amount: normalized });
+            }}
             placeholder="0.00 or 100+50"
             disabled={saving}
-            className={fieldClass}
+            className={`${fieldClass} math-expression-input text-base`}
           />
           {draft.amount.trim() && (
             <p className="mt-1 text-xs text-[#64748b]">

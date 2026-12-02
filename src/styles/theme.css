@@ -1,6 +1,13 @@
 /* Shared room surfaces use the same cool-gray and charcoal palette in both themes. */
 body { font-size: 14px; }
 .room-textbox { background-color: #f1f3f4; }
+.math-expression-input { font-size: 16px !important; }
+.date-picker-input {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  font-size: 16px !important;
+}
 html.w2p-dark { color-scheme: dark; background: #0f1312; }
 html.w2p-dark body { background: #0f1312; }
 html.w2p-dark .room-textbox { background-color: #252b28 !important; }

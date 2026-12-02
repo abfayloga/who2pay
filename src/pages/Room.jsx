@@ -869,13 +869,14 @@ export default function Room() {
       <RoomHeader
         roomName={room.name}
         currentUser={currentUser}
+        colors={colors}
         onSwitchUser={handleSwitchUser}
         copied={copied}
         onCopyLink={copyRoomLink}
         theme={theme}
         setTheme={setTheme}
       />
-      <div className="mx-auto flex w-full max-w-[1600px] flex-1 lg:pl-[212px]">
+      <div className="mx-auto flex w-full min-w-0 max-w-[1600px] flex-1 lg:pl-[212px]">
         <RoomNavigation
           theme={theme}
           setTheme={setTheme}
@@ -886,7 +887,7 @@ export default function Room() {
           onOpenMembers={() => setMembersOpen((open) => !open)}
           membersOpen={membersOpen}
         />
-        <main className="min-w-0 flex-1 space-y-4 px-3 py-4 pb-24 sm:px-5 sm:py-5 lg:space-y-5 lg:px-7 lg:py-6 lg:pb-10">
+        <main className="min-w-0 max-w-full flex-1 space-y-4 px-3 py-4 pb-24 sm:px-5 sm:py-5 lg:space-y-5 lg:px-7 lg:py-6 lg:pb-10">
           {saveError && (
             <div role="alert" className="rounded-2xl border border-[#fecaca] bg-[#fff1f2] px-4 py-3 text-sm text-[#b91c1c]">{saveError}</div>
           )}
@@ -894,6 +895,7 @@ export default function Room() {
             currency={room.currency || 'PHP'}
             members={members}
             expenses={expenses}
+            balances={financials.balances}
             totalPaid={financials.totalPaid}
             totalShare={financials.totalShare}
             netCashFlow={financials.netCashFlow}

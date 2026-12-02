@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useRef, useState } from 'react';
 import { Check, Plus, Trash2 } from 'lucide-react';
-import { evaluateAmount } from '../utils/amountExpression';
+import { evaluateAmount, normalizeAmountExpression } from '../utils/amountExpression';
 import { todayIsoDate, toIsoDate } from '../utils/formatDate';
 import { memberColor } from '../utils/memberColor';
 import { fillRemainingEqually, itemizedShares, sumCustomShares, validateCustomShares } from '../utils/splitShares';
@@ -246,13 +246,17 @@ const ExpenseForm = forwardRef(function ExpenseForm({
               <input
                 id="amount"
                 type="text"
-                inputMode="decimal"
+                inputMode="text"
                 required
                 placeholder="e.g. 1200 + 450 / 3"
                 value={amount}
                 onChange={(event) => setAmount(event.target.value)}
+                onBlur={() => {
+                  const normalized = normalizeAmountExpression(amount);
+                  if (normalized !== null) setAmount(normalized);
+                }}
                 aria-describedby="amount-help"
-                className={fieldClass}
+                className={`${fieldClass} math-expression-input text-base`}
               />
               {amount.trim() && (
                 <p id="amount-help" className="mt-1 text-xs text-[#64748b]">
@@ -299,12 +303,18 @@ const ExpenseForm = forwardRef(function ExpenseForm({
                   <MemberTag name={name} colors={colors} small />
                   <input
                     type="text"
-                    inputMode="decimal"
+                    inputMode="text"
                     placeholder="0 or 100+50"
                     value={payerShares[name] || ''}
                     onChange={(event) => setPayerShares((current) => ({ ...current, [name]: event.target.value }))}
+                    onBlur={(event) => {
+                      const normalized = normalizeAmountExpression(event.target.value);
+                      if (normalized !== null) {
+                        setPayerShares((current) => ({ ...current, [name]: normalized }));
+                      }
+                    }}
                     aria-label={`Amount or calculation paid by ${name}`}
-                    className="w-24 shrink-0 rounded-md border border-[#cbd5e1] px-2 py-1.5 text-right text-sm tabular-nums outline-none focus:border-[#0f766e]"
+                    className="room-textbox math-expression-input w-24 shrink-0 rounded-md border border-[#cbd5e1] px-2 py-1.5 text-right text-base tabular-nums outline-none focus:border-[#0f766e]"
                   />
                 </label>
               ))}
@@ -346,12 +356,18 @@ const ExpenseForm = forwardRef(function ExpenseForm({
                   <MemberTag name={name} colors={colors} small />
                   <input
                     type="text"
-                    inputMode="decimal"
+                    inputMode="text"
                     placeholder="0.00 or 200+50"
                     value={customShares[name] ?? ''}
                     onChange={(event) => setCustomShares((current) => ({ ...current, [name]: event.target.value }))}
+                    onBlur={(event) => {
+                      const normalized = normalizeAmountExpression(event.target.value);
+                      if (normalized !== null) {
+                        setCustomShares((current) => ({ ...current, [name]: normalized }));
+                      }
+                    }}
                     aria-label={`Share for ${name}`}
-                    className="w-36 rounded-md border border-[#cbd5e1] px-2 py-2 text-right text-sm"
+                    className="room-textbox math-expression-input w-36 rounded-md border border-[#cbd5e1] px-2 py-2 text-right text-base"
                   />
                 </label>
               ))}
@@ -400,9 +416,18 @@ const ExpenseForm = forwardRef(function ExpenseForm({
                     <input
                       aria-label={`Item ${index + 1} amount`}
                       placeholder="Price"
-                      inputMode="decimal"
-                      className={fieldClass}
+                      type="text"
+                      inputMode="text"
+                      className={`${fieldClass} math-expression-input text-base`}
                       value={item.amount}
+                      onBlur={() => {
+                        const normalized = normalizeAmountExpression(item.amount);
+                        if (normalized !== null) {
+                          setLineItems((current) => current.map((entry) => (
+                            entry.id === item.id ? { ...entry, amount: normalized } : entry
+                          )));
+                        }
+                      }}
                       onChange={(event) => setLineItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, amount: event.target.value } : entry))}
                     />
                   </div>

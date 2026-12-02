@@ -48,3 +48,8 @@ export function evaluateAmount(expression) {
     return null;
   }
 }
+
+export function normalizeAmountExpression(expression) {
+  const amount = evaluateAmount(expression);
+  return amount === null ? null : amount.toFixed(2);
+}

@@ -52,7 +52,7 @@ export default function Home() {
               <label htmlFor="groupName" className="mb-1.5 block text-sm font-medium">Group name</label>
               <input id="groupName" type="text" required maxLength={100} placeholder="e.g. Weekend trip"
                 value={groupName} onChange={(event) => setGroupName(event.target.value)}
-                className="w-full rounded-lg border border-[#cbd5e1] bg-white px-3 py-3 text-sm text-[#0f172a] outline-none focus:border-[#0f766e]" />
+                className="room-textbox w-full rounded-lg border border-[#cbd5e1] px-3 py-3 text-sm text-[#0f172a] outline-none focus:border-[#0f766e]" />
             </div>
             {error && <p role="alert" className="text-sm text-[#b91c1c]">{error}</p>}
             <button type="submit" disabled={isCreating}

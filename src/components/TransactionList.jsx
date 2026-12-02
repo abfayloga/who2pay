@@ -170,7 +170,7 @@ export default function TransactionList({
     if (excludedMember) {
       return (
         <button type="button" onClick={openBreakdown} title={breakdown} className={breakdownButtonClass}>
-          All except {excludedMember}
+          Excl. {excludedMember}
         </button>
       );
     }
@@ -399,7 +399,7 @@ export default function TransactionList({
   };
 
   return (
-    <div className="space-y-3">
+    <div className="min-w-0 max-w-full space-y-3">
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:flex">
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94a3b8]" />
@@ -478,7 +478,7 @@ export default function TransactionList({
         </div>
       )}
       {inlineForm}
-      <section id="transactions" className={`${cardClass} scroll-mt-24`}>
+      <section id="transactions" className={`${cardClass} min-w-0 max-w-full scroll-mt-24`}>
         <CardHeading
           title={`Transactions (${filteredExpenses.length})`}
           right={(
@@ -602,7 +602,7 @@ export default function TransactionList({
                     key={expense.id}
                     className={`transaction-grid-row align-center border-b border-[#e2e8f0] bg-white transition hover:bg-[#faf9f6] ${settled ? 'text-[#64748b]' : ''} ${editingExpenseId === expense.id ? 'ring-1 ring-inset ring-[#0f766e]' : ''}`}
                   >
-                    <div role="cell" title={fullDate || undefined} className="min-w-0 py-2.5 text-[#64748b]">{formatCompactDate(expense.datetime) || '—'}</div>
+                    <div role="cell" title={fullDate || undefined} className="min-w-0 py-2.5 text-[#64748b]">{formatDate(expense.datetime) || '—'}</div>
                     <div role="cell" className="min-w-0 py-2.5">
                       <div className={`break-words font-semibold ${settled ? 'text-[#64748b]' : 'text-[#0f172a]'}`}>{expense.desc}</div>
                     </div>
@@ -632,8 +632,10 @@ export default function TransactionList({
                 <article key={expense.id} className={`bg-white px-3 py-2.5 ${settled ? 'text-[#64748b]' : ''} ${editingExpenseId === expense.id ? 'ring-1 ring-inset ring-[#0f766e]' : ''}`}>
                   <div className="flex min-w-0 items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <p className={`truncate text-sm font-semibold leading-5 ${settled ? 'text-[#64748b]' : 'text-[#0f172a]'}`} title={expense.desc}>
-                        {expense.desc}<span className="ml-1 font-normal text-[10px] text-[#64748b]">· {formatDate(expense.datetime) || '—'}</span>
+                      <p className={`flex min-w-0 text-sm font-semibold leading-5 ${settled ? 'text-[#64748b]' : 'text-[#0f172a]'}`} title={expense.desc}>
+                        <span className="min-w-0 truncate">{expense.desc}</span>
+                        <span className="ml-1 hidden shrink-0 whitespace-nowrap font-normal text-[10px] text-[#64748b] md:inline">· {formatDate(expense.datetime) || '—'}</span>
+                        <span className="ml-1 shrink-0 whitespace-nowrap font-normal text-[10px] text-[#64748b] md:hidden">· {formatCompactDate(expense.datetime) || '—'}</span>
                       </p>
                     </div>
                     <span className="shrink-0 whitespace-nowrap text-right text-sm font-bold tabular-nums">{formatAmount(expense.amount)}</span>

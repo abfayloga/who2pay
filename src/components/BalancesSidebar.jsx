@@ -9,15 +9,15 @@ function RepaymentRow({ suggestion, currentUser, formatAmount, onOpen, onSettle,
   const incoming = suggestion.to === currentUser;
   const label = incoming ? 'Received' : 'Settle';
   return (
-    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#d5e3de] bg-white px-2.5 py-1.5">
+    <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border border-[#d5e3de] bg-white px-2.5 py-1.5">
       <button
         type="button"
         onClick={() => onOpen(suggestion)}
         disabled={locked}
-        className="min-w-0 flex-1 rounded-md text-left text-xs text-[#475569] disabled:opacity-50"
+        className="min-w-0 flex-1 basis-[180px] rounded-md text-left text-xs text-[#475569] disabled:opacity-50"
       >
         <strong className="text-[#0f172a]">{suggestion.from}</strong> pays <strong className="text-[#0f172a]">{suggestion.to}</strong>
-        <strong className="ml-2 tabular-nums text-[#0f172a]">{formatAmount(suggestion.amount)}</strong>
+        <strong className="ml-1 whitespace-nowrap tabular-nums text-[#0f172a]">{formatAmount(suggestion.amount)}</strong>
       </button>
       <button
         type="button"
@@ -40,6 +40,7 @@ export function GroupSummary({
   expenses,
   colors,
   currentUser,
+  balances,
   netCashFlow,
   totalPaid,
   totalShare,
@@ -59,7 +60,11 @@ export function GroupSummary({
     name,
     spent: Number(totalPaid[name]) || 0,
     share: Number(totalShare[name]) || 0,
-  })).sort((first, second) => second.spent - first.spent || first.name.localeCompare(second.name));
+  })).sort((first, second) => {
+    if (first.name === currentUser) return -1;
+    if (second.name === currentUser) return 1;
+    return second.spent - first.spent || first.name.localeCompare(second.name);
+  });
   const maximumMetric = Math.max(
     1,
     ...chartRows.flatMap(({ spent, share }) => [spent, share]),
@@ -138,14 +143,16 @@ export function GroupSummary({
               const sharePosition = `${Math.min(100, (share / maximumMetric) * 100)}%`;
               const difference = Math.abs(spent - share);
               const cashFlow = Number(netCashFlow[name]) || 0;
+              const currentBalance = Math.round((Number(balances[name]) || 0) * 100) / 100;
               const isCreditor = spent > share;
               const settledAmount = Math.min(difference, Math.max(0, isCreditor ? cashFlow : -cashFlow));
-              const remainingAmount = Math.max(0, difference - settledAmount);
               const settledStart = isCreditor ? spent - settledAmount : spent;
               const settledWidth = `${Math.min(100, (settledAmount / maximumMetric) * 100)}%`;
               const settledPosition = `${Math.min(100, (settledStart / maximumMetric) * 100)}%`;
-              const settlementDirection = isCreditor ? 'received' : 'paid';
-              const exactTooltip = `Spent: ${formatAmount(spent)} · Share: ${formatAmount(share)} · Settled: ${formatAmount(settledAmount)} ${settlementDirection} · ${formatAmount(remainingAmount)} remaining`;
+              const settledLabel = cashFlow > 0.01
+                ? `+${formatAmount(cashFlow)} received`
+                : cashFlow < -0.01 ? `−${formatAmount(Math.abs(cashFlow))} paid` : formatAmount(0);
+              const exactTooltip = `Spent: ${formatAmount(spent)} · Share: ${formatAmount(share)} · Settled: ${settledLabel} · ${formatAmount(Math.abs(currentBalance))} remaining`;
               return (
                 <div
                   key={name}
@@ -154,7 +161,7 @@ export function GroupSummary({
                   tabIndex={0}
                   className={`group relative grid grid-cols-[minmax(74px,auto)_minmax(48px,1fr)_auto] items-center gap-2 rounded-lg text-[10px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f766e] sm:grid-cols-[minmax(110px,auto)_minmax(80px,1fr)_auto] sm:gap-3 ${!showAllMembers && index >= 4 ? 'hidden lg:grid' : ''}`}
                 >
-                  <span className="flex min-w-0 items-center gap-1.5 font-medium text-[#334155]">
+                  <span className={`flex min-w-0 items-center gap-1.5 text-[#334155] ${name === currentUser ? 'font-bold' : 'font-medium'}`}>
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: memberColor(name, colors) }} aria-hidden="true" />
                     <span className="truncate">{name}</span>
                   </span>
@@ -333,7 +340,7 @@ export default function BalancesSidebar({
           aria-label={breakdownTooltip}
           aria-describedby={breakdownTooltipId}
           tabIndex={0}
-          className="group relative mt-1.5 flex max-w-full items-center gap-x-[14px] whitespace-nowrap overflow-visible border-t border-[#e6e3dc] pt-1.5 text-[10px] text-[#64748b] tabular-nums"
+          className="group relative mt-1.5 flex max-w-full flex-wrap items-center gap-x-[14px] gap-y-1 whitespace-normal overflow-visible border-t border-[#e6e3dc] pt-1.5 text-[10px] text-[#64748b] tabular-nums"
         >
           <span
             role="group"
@@ -402,9 +409,9 @@ export default function BalancesSidebar({
           )}
         />
         <div className="px-3 pt-3 sm:px-4">
-          <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-[#475569]">Group settlement progress</span>
-            <span className="shrink-0 tabular-nums text-[#64748b]">
+          <div className="mb-1.5 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
+            <span className="min-w-0 font-semibold text-[#475569]">Group settlement progress</span>
+            <span className="max-w-full tabular-nums text-[#64748b]">
               {settlementProgress.percentage}% settled · {formatAmount(settlementProgress.settledAmount)} / {formatAmount(settlementProgress.totalAmount)}
             </span>
           </div>
