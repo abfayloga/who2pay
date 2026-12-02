@@ -3,6 +3,7 @@ import { ArrowRight, Undo2, Users, Wallet } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import BalancesSidebar, { GroupSummary } from '../components/BalancesSidebar';
 import ActivityLogModal from '../components/ActivityLogModal';
+import AnalyticsModal from '../components/AnalyticsModal';
 import ExpenseForm from '../components/ExpenseForm';
 import RoomHeader from '../components/RoomHeader';
 import RoomNavigation from '../components/RoomNavigation';
@@ -118,6 +119,7 @@ export default function Room() {
   const [transferDraft, setTransferDraft] = useState(null);
   const [membersOpen, setMembersOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [undoToast, setUndoToast] = useState(null);
 
   const colorCacheKey = `who2pay:member-colors:${roomId}`;
@@ -873,6 +875,7 @@ export default function Room() {
         onSwitchUser={handleSwitchUser}
         copied={copied}
         onCopyLink={copyRoomLink}
+        onOpenAnalytics={() => setAnalyticsOpen(true)}
         theme={theme}
         setTheme={setTheme}
       />
@@ -988,6 +991,14 @@ export default function Room() {
         onClose={() => { if (settlingKey !== 'transfer') setTransferDraft(null); }}
         onSubmit={handleRecordTransfer}
       />
+      {analyticsOpen && (
+        <AnalyticsModal
+          expenses={expenses}
+          currentUser={currentUser}
+          formatAmount={formatAmount}
+          onClose={() => setAnalyticsOpen(false)}
+        />
+      )}
       {activityOpen && (
         <ActivityLogModal activity={room.activity || []} onClose={() => setActivityOpen(false)} />
       )}

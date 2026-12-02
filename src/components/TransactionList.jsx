@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ClipboardPaste,
   Download,
@@ -54,6 +54,7 @@ export default function TransactionList({
   onAddExpense,
   inlineForm,
 }) {
+  const expenseFormRef = useRef(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [payerFilter, setPayerFilter] = useState('ALL');
   const [participantFilter, setParticipantFilter] = useState('ALL');
@@ -74,6 +75,14 @@ export default function TransactionList({
   const [participantPopover, setParticipantPopover] = useState(null);
   const [showSettled, setShowSettled] = useState(true);
   const [viewAll, setViewAll] = useState(false);
+
+  useEffect(() => {
+    if (editingExpenseId == null) return undefined;
+    const frameId = window.requestAnimationFrame(() => {
+      expenseFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(frameId);
+  }, [editingExpenseId]);
 
   const isExpenseSettled = (expense) => {
     if (expense.isSettlement) return false;
@@ -146,6 +155,31 @@ export default function TransactionList({
   const participantPopoverSettledIds = participantPopoverExpense
     ? getSettledMemberIds(participantPopoverExpense, expenses)
     : [];
+
+  const payerMoreButtonClass = 'payer-more-button shrink-0 rounded-full border border-[#cbd5e1] bg-[#f8fafc] px-1.5 py-0.5 text-[10px] font-semibold leading-4 text-[#475569] hover:bg-[#e2e8f0]';
+  const renderPayerSummary = (expense) => {
+    const payers = getPayers(expense);
+    const payerBreakdown = payers
+      .map(({ member, amount }) => `${member}: ${formatAmount(amount)}`)
+      .join(' · ');
+
+    return (
+      <>
+        <MemberTag name={payers[0]?.member || 'Unknown'} colors={colors} small />
+        {payers.length > 1 && (
+          <button
+            type="button"
+            onClick={() => setViewingExpenseId(expense.id)}
+            title={payerBreakdown}
+            aria-label={`View payer contributions: ${payerBreakdown}`}
+            className={payerMoreButtonClass}
+          >
+            +{payers.length - 1}
+          </button>
+        )}
+      </>
+    );
+  };
 
   const renderSplitMembers = (expense) => {
     const splitNames = [...new Set(expense.splitWith || [])];
@@ -477,7 +511,11 @@ export default function TransactionList({
           </div>
         </div>
       )}
-      {inlineForm}
+      {inlineForm && (
+        <div id="expense-edit-form" ref={expenseFormRef} className="scroll-mt-24">
+          {inlineForm}
+        </div>
+      )}
       <section id="transactions" className={`${cardClass} min-w-0 max-w-full scroll-mt-24`}>
         <CardHeading
           title={`Transactions (${filteredExpenses.length})`}
@@ -602,13 +640,13 @@ export default function TransactionList({
                     key={expense.id}
                     className={`transaction-grid-row align-center border-b border-[#e2e8f0] bg-white transition hover:bg-[#faf9f6] ${settled ? 'text-[#64748b]' : ''} ${editingExpenseId === expense.id ? 'ring-1 ring-inset ring-[#0f766e]' : ''}`}
                   >
-                    <div role="cell" title={fullDate || undefined} className="min-w-0 py-2.5 text-[#64748b]">{formatDate(expense.datetime) || '—'}</div>
+                    <div role="cell" title={fullDate || undefined} className="min-w-0 py-2.5 text-[#64748b]">{formatCompactDate(expense.datetime) || '—'}</div>
                     <div role="cell" className="min-w-0 py-2.5">
                       <div className={`break-words font-semibold ${settled ? 'text-[#64748b]' : 'text-[#0f172a]'}`}>{expense.desc}</div>
                     </div>
                     <div role="cell" className="min-w-0 overflow-hidden py-2.5">
-                      <div className="flex min-w-0 flex-nowrap gap-1 overflow-hidden">
-                        {getPayers(expense).map((payer, index) => <MemberTag key={`${payer.member}-${index}`} name={payer.member} colors={colors} small />)}
+                      <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden">
+                        {renderPayerSummary(expense)}
                       </div>
                     </div>
                     <div role="cell" className="min-w-0 overflow-hidden py-2.5">
@@ -627,7 +665,6 @@ export default function TransactionList({
           <div className="transaction-mobile-list divide-y divide-[#e2e8f0] md:hidden">
             {visibleExpenses.map((expense) => {
               const settled = isExpenseSettled(expense);
-              const payers = getPayers(expense);
               return (
                 <article key={expense.id} className={`bg-white px-3 py-2.5 ${settled ? 'text-[#64748b]' : ''} ${editingExpenseId === expense.id ? 'ring-1 ring-inset ring-[#0f766e]' : ''}`}>
                   <div className="flex min-w-0 items-center justify-between gap-2">
@@ -642,14 +679,7 @@ export default function TransactionList({
                   </div>
                   <div className="mt-1.5 flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 whitespace-nowrap text-[10px] text-[#64748b]">
-                      {payers.slice(0, 1).map((payer, index) => (
-                        <MemberTag key={`${payer.member}-${index}`} name={payer.member} colors={colors} small />
-                      ))}
-                      {payers.length > 1 && (
-                        <span title={payers.map(({ member }) => member).join(', ')} className="shrink-0 rounded-full border border-[#cbd5e1] px-1.5 py-0.5 text-[10px] leading-4">
-                          +{payers.length - 1}
-                        </span>
-                      )}
+                      {renderPayerSummary(expense)}
                       <span aria-hidden="true" className="shrink-0 text-[#94a3b8]">→</span>
                       <div className="min-w-0 max-w-full">{renderSplitMembers(expense)}</div>
                     </div>

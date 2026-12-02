@@ -17,6 +17,7 @@ import {
   validateCustomShares,
 } from '../src/utils/splitShares.js';
 import { calculateFinancials } from '../src/utils/settlement.js';
+import { buildAnalyticsData } from '../src/utils/analytics.js';
 import { sortTransactionsByDate } from '../src/utils/sortTransactions.js';
 import {
   exportRowForTransaction,
@@ -203,6 +204,71 @@ test('date parsing, display formatting, and currency formatting handle valid and
   assert.equal(formatDate('2026-02-30'), '');
   assert.match(formatCurrency(1234.5, 'PHP'), /1,234\.50/);
   assert.match(formatCurrency(1234.5, 'INVALID'), /1,234\.50/);
+});
+
+test('analytics return room and viewer totals and daily settled amounts', () => {
+  const expenses = [
+    {
+      id: 'meal',
+      amount: 100,
+      paidBy: 'A',
+      payers: [{ member: 'A', amount: 70 }, { member: 'B', amount: 30 }],
+      splitWith: ['A', 'B', 'C'],
+      splitShares: { A: 20, B: 30, C: 50 },
+      settledMemberIds: ['C'],
+      datetime: '2026-11-25',
+    },
+    {
+      id: 'partial-transfer',
+      amount: 10,
+      paidBy: 'B',
+      payers: [{ member: 'B', amount: 10 }],
+      splitWith: ['A'],
+      splitShares: { A: 10 },
+      datetime: '2026-11-27',
+      isSettlement: true,
+    },
+    {
+      id: 'internal-offset',
+      amount: 10,
+      paidBy: 'A',
+      payers: [{ member: 'A', amount: 10 }],
+      splitWith: ['B'],
+      splitShares: { B: 10 },
+      datetime: '2026-11-27',
+      isSettlement: true,
+      internalSettlementOffset: true,
+    },
+  ];
+
+  const analytics = buildAnalyticsData(expenses, 'A');
+
+  assert.equal(analytics.totalExpenses, 100);
+  assert.equal(analytics.totalPaid, 100);
+  assert.equal(analytics.totalSettled, 60);
+  assert.equal(analytics.viewerShare, 20);
+  assert.equal(analytics.viewerPaid, 70);
+  assert.equal(analytics.viewerSettled, 0);
+  assert.deepEqual(analytics.daily, [
+    {
+      date: '2026-11-25',
+      transactionTotal: 100,
+      settledAmount: 50,
+      viewerPaid: 70,
+      viewerSettled: 0,
+      transactionCount: 1,
+      viewerTransactionCount: 1,
+    },
+    {
+      date: '2026-11-27',
+      transactionTotal: 10,
+      settledAmount: 10,
+      viewerPaid: 0,
+      viewerSettled: 0,
+      transactionCount: 1,
+      viewerTransactionCount: 1,
+    },
+  ]);
 });
 
 test('transactions sort newest-first after date edits with deterministic ID tie-breaking', () => {

@@ -282,14 +282,21 @@ const ExpenseForm = forwardRef(function ExpenseForm({
         </div>
 
         {payerMode === 'single' ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
+          <div className="grid min-w-0 grid-cols-2 gap-3">
+            <div className="min-w-0">
               <label htmlFor="paid-by" className="mb-1.5 block text-xs font-semibold text-[#334155]">Paid by</label>
-              <select id="paid-by" value={paidBy} onChange={(event) => setPaidBy(event.target.value)} className={fieldClass}>
+              <select id="paid-by" value={paidBy} onChange={(event) => setPaidBy(event.target.value)} className={`${fieldClass} min-h-[44px]`}>
                 {members.map((name) => <option key={name} value={name}>{name}</option>)}
               </select>
             </div>
-            <DateField id="expense-date" label="Date" value={date} onChange={setDate} required />
+            <DateField
+              id="expense-date"
+              label="Date"
+              labelClassName="mb-1.5 block text-xs font-semibold text-[#334155]"
+              value={date}
+              onChange={setDate}
+              required
+            />
           </div>
         ) : (
           <div className="space-y-3 rounded-lg border border-[#e6e3dc] bg-[#faf9f6] p-3">
@@ -319,7 +326,14 @@ const ExpenseForm = forwardRef(function ExpenseForm({
                 </label>
               ))}
             </div>
-            <DateField id="multi-expense-date" label="Date" value={date} onChange={setDate} required />
+            <DateField
+              id="multi-expense-date"
+              label="Date"
+              labelClassName="mb-1.5 block text-xs font-semibold text-[#334155]"
+              value={date}
+              onChange={setDate}
+              required
+            />
           </div>
         )}
 

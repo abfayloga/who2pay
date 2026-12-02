@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Copy, Monitor, Moon, Sun, Wallet } from 'lucide-react';
+import { BarChart3, Check, ChevronDown, Copy, Monitor, Moon, Sun, Wallet } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { memberColor } from '../utils/memberColor';
 import { secondaryButton } from '../utils/uiClasses';
@@ -10,6 +10,7 @@ export default function RoomHeader({
   onSwitchUser,
   copied,
   onCopyLink,
+  onOpenAnalytics,
   theme,
   setTheme,
 }) {
@@ -34,6 +35,16 @@ export default function RoomHeader({
             className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[#64748b] transition hover:bg-[#f1f5f9] lg:hidden"
           >
             <ThemeIcon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenAnalytics}
+            aria-label="Analytics"
+            title="Analytics"
+            className={`${secondaryButton} !h-8 !w-8 !rounded-full !p-0 sm:!h-auto sm:!w-auto sm:!px-3 sm:!py-2`}
+          >
+            <BarChart3 aria-hidden="true" className="h-4 w-4" />
+            <span className="sr-only sm:not-sr-only">Analytics</span>
           </button>
           <button
             type="button"

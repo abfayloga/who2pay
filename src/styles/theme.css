@@ -66,6 +66,14 @@ html.w2p-dark span.settlement-fraction-badge {
   border-color: #52525b !important;
   color: #f4f4f5 !important;
 }
+html.w2p-dark .payer-more-button {
+  background-color: #27272a !important;
+  border-color: #52525b !important;
+  color: #f4f4f5 !important;
+}
+html.w2p-dark .payer-more-button:hover {
+  background-color: #3f3f46 !important;
+}
 html.w2p-dark [class~="border-[#e6e3dc]"],
 html.w2p-dark [class~="border-[#e5e7eb]"] { border-color: #2b3330 !important; }
 html.w2p-dark [class~="border-[#cbd5e1]"] { border-color: #3f3f46 !important; }
