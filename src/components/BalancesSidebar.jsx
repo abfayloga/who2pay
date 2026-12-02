@@ -56,19 +56,26 @@ export function GroupSummary({
   const [showAllMembers, setShowAllMembers] = useState(false);
   const totalExpenses = expenses.filter((expense) => !expense.isSettlement)
     .reduce((total, expense) => total + (Number(expense.amount) || 0), 0);
-  const chartRows = members.map((name) => ({
-    name,
-    spent: Number(totalPaid[name]) || 0,
-    share: Number(totalShare[name]) || 0,
-  })).sort((first, second) => {
+  const chartRows = members.map((name) => {
+    const spent = Number(totalPaid[name]) || 0;
+    const share = Number(totalShare[name]) || 0;
+    const cashFlow = Number(netCashFlow[name]) || 0;
+    const isCreditor = spent > share;
+    const settled = Math.min(
+      Math.abs(spent - share),
+      Math.max(0, isCreditor ? cashFlow : -cashFlow),
+    );
+    return { name, spent, share, settled, isCreditor };
+  }).sort((first, second) => {
     if (first.name === currentUser) return -1;
     if (second.name === currentUser) return 1;
     return second.spent - first.spent || first.name.localeCompare(second.name);
   });
-  const maximumMetric = Math.max(
-    1,
-    ...chartRows.flatMap(({ spent, share }) => [spent, share]),
+  const rawMax = Math.max(
+    0,
+    ...chartRows.flatMap(({ spent, settled, share }) => [spent, settled, share]),
   );
+  const maxScaleValue = rawMax > 0 ? rawMax * 1.07 : 1;
   const compactAmount = (value) => {
     try {
       const locale = currency === 'PHP' ? 'en-PH' : undefined;
@@ -138,17 +145,15 @@ export function GroupSummary({
         <section aria-label="Member spending and settlement progress">
           <h3 className="mb-3 text-sm font-semibold text-[#0f172a]">Spent vs. share</h3>
           <div className="space-y-3">
-            {chartRows.map(({ name, spent, share }, index) => {
-              const spentWidth = `${Math.min(100, (spent / maximumMetric) * 100)}%`;
-              const sharePosition = `${Math.min(100, (share / maximumMetric) * 100)}%`;
+            {chartRows.map(({ name, spent, share, settled: settledAmount, isCreditor }, index) => {
+              const spentWidth = `${Math.min(100, (spent / maxScaleValue) * 100)}%`;
+              const sharePosition = `${Math.min(100, (share / maxScaleValue) * 100)}%`;
               const difference = Math.abs(spent - share);
               const cashFlow = Number(netCashFlow[name]) || 0;
               const currentBalance = Math.round((Number(balances[name]) || 0) * 100) / 100;
-              const isCreditor = spent > share;
-              const settledAmount = Math.min(difference, Math.max(0, isCreditor ? cashFlow : -cashFlow));
               const settledStart = isCreditor ? spent - settledAmount : spent;
-              const settledWidth = `${Math.min(100, (settledAmount / maximumMetric) * 100)}%`;
-              const settledPosition = `${Math.min(100, (settledStart / maximumMetric) * 100)}%`;
+              const settledWidth = `${Math.min(100, (settledAmount / maxScaleValue) * 100)}%`;
+              const settledPosition = `${Math.min(100, (settledStart / maxScaleValue) * 100)}%`;
               const settledLabel = cashFlow > 0.01
                 ? `+${formatAmount(cashFlow)} received`
                 : cashFlow < -0.01 ? `−${formatAmount(Math.abs(cashFlow))} paid` : formatAmount(0);
@@ -159,14 +164,14 @@ export function GroupSummary({
                   title={exactTooltip}
                   aria-label={`${name}. ${exactTooltip}`}
                   tabIndex={0}
-                  className={`group relative grid grid-cols-[minmax(74px,auto)_minmax(48px,1fr)_auto] items-center gap-2 rounded-lg text-[10px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f766e] sm:grid-cols-[minmax(110px,auto)_minmax(80px,1fr)_auto] sm:gap-3 ${!showAllMembers && index >= 4 ? 'hidden lg:grid' : ''}`}
+                  className={`group relative flex min-w-0 items-center gap-2 rounded-lg text-[10px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f766e] sm:gap-3 ${!showAllMembers && index >= 4 ? 'hidden lg:flex' : ''}`}
                 >
-                  <span className={`flex min-w-0 items-center gap-1.5 text-[#334155] ${name === currentUser ? 'font-bold' : 'font-medium'}`}>
+                  <span className={`flex w-[5.5rem] min-w-0 shrink-0 items-center gap-1.5 text-[#334155] sm:w-28 ${name === currentUser ? 'font-bold' : 'font-medium'}`}>
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: memberColor(name, colors) }} aria-hidden="true" />
                     <span className="truncate">{name}</span>
                   </span>
-                  <div className="min-w-0">
-                    <div className="relative h-2.5 rounded-full bg-[#edf0ee]">
+                  <div className="min-w-0 flex-1">
+                    <div className="relative h-2.5 w-full rounded-full bg-[#edf0ee]">
                       <div className="h-full rounded-full" style={{ width: spentWidth, backgroundColor: memberColor(name, colors) }} />
                       {difference > 0 && settledAmount > 0 && (
                         <span
@@ -177,7 +182,7 @@ export function GroupSummary({
                       <span className="absolute -top-1 h-[18px] w-[2px] -translate-x-1/2 rounded-full bg-[#334155]" style={{ left: sharePosition }} />
                     </div>
                   </div>
-                  <span className="whitespace-nowrap text-right text-[9px] font-medium tabular-nums text-[#64748b] sm:text-[10px]">
+                  <span className="w-24 shrink-0 truncate whitespace-nowrap text-right text-[9px] font-medium tabular-nums text-[#64748b] sm:text-[10px]">
                     {compactAmount(spent)} / {compactAmount(share)}
                   </span>
                   <span
