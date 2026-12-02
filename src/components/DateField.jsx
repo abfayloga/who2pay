@@ -13,7 +13,7 @@ export default function DateField({
   const formatted = iso ? formatDate(iso) : '';
 
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 max-w-full">
       {label && <label htmlFor={id} className={labelClassName}>{label}</label>}
       <input
         id={id}
@@ -22,7 +22,7 @@ export default function DateField({
         value={iso}
         onChange={(event) => onChange(toIsoDate(event.target.value))}
         aria-label={formatted ? `${label || 'Date'} ${formatted}` : (label || 'Date')}
-        className={`${fieldClass} date-picker-input min-h-[44px] w-full`}
+        className={`${fieldClass} date-picker-input box-border min-h-[44px] w-full max-w-full`}
       />
     </div>
   );

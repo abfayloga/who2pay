@@ -282,7 +282,7 @@ const ExpenseForm = forwardRef(function ExpenseForm({
         </div>
 
         {payerMode === 'single' ? (
-          <div className="grid min-w-0 grid-cols-2 gap-3">
+          <div className="grid min-w-0 grid-cols-[repeat(2,minmax(0,1fr))] gap-3">
             <div className="min-w-0">
               <label htmlFor="paid-by" className="mb-1.5 block text-xs font-semibold text-[#334155]">Paid by</label>
               <select id="paid-by" value={paidBy} onChange={(event) => setPaidBy(event.target.value)} className={`${fieldClass} min-h-[44px]`}>
