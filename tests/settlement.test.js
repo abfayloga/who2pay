@@ -2,11 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildOverviewMetrics } from '../src/utils/overviewMetrics.js';
 import {
-  calculateFinancials,
+  applyTransferToSettlementPlan,
+  allocateSettlementToExpenses,
   buildSettlementSuggestions,
+  calculateFinancials,
   createPayerCreditTransfer,
   createSettlementOffsets,
   createSettlementTransactionId,
+  getExpenseSettlementProgress,
+  getSettlementProgressSummary,
   initializeCreditOwnerShares,
   getSettledMemberIds,
   getUnsettledPayerCredit,
@@ -25,6 +29,156 @@ const sharedExpense = (settledMemberIds) => ({
   splitWith: ['A', 'B'],
   splitShares: { A: 50, B: 50 },
   ...(settledMemberIds === undefined ? {} : { settledMemberIds }),
+});
+
+test('settlement progress summary separates settled shares from partial shares', () => {
+  const participants = ['A', 'B', 'C', 'D'];
+  assert.deepEqual(
+    getSettlementProgressSummary(participants, {
+      settledMemberIds: ['A'],
+      partialMemberIds: [],
+    }),
+    {
+      settledCount: 1,
+      totalCount: 4,
+      partialCount: 0,
+      partialLabel: '',
+    },
+  );
+  assert.deepEqual(
+    getSettlementProgressSummary(participants, {
+      settledMemberIds: ['A'],
+      partialMemberIds: ['B'],
+    }),
+    {
+      settledCount: 1,
+      totalCount: 4,
+      partialCount: 1,
+      partialLabel: '1 partially settled share',
+    },
+  );
+  assert.deepEqual(
+    getSettlementProgressSummary(participants, {
+      settledMemberIds: ['A', 'B'],
+      partialMemberIds: ['A', 'C', 'D'],
+    }),
+    {
+      settledCount: 2,
+      totalCount: 4,
+      partialCount: 2,
+      partialLabel: '2 partially settled shares',
+    },
+  );
+});
+
+test('member transfers allocate partial and full shares oldest-first and reverse with their record', () => {
+  const oldest = {
+    id: 'oldest-expense',
+    desc: 'Breakfast',
+    amount: 100,
+    paidBy: 'A',
+    payers: [{ member: 'A', amount: 100 }],
+    splitWith: ['A', 'B'],
+    splitShares: { A: 50, B: 50 },
+    settledMemberIds: ['A'],
+    datetime: '2026-01-02',
+  };
+  const newest = {
+    ...oldest,
+    id: 'newest-expense',
+    desc: 'Lunch',
+    datetime: '2026-01-03',
+  };
+  const baseExpenses = [newest, oldest];
+  const firstSettlement = {
+    id: 'partial-payment',
+    amount: 30,
+    paidBy: 'B',
+    payers: [{ member: 'B', amount: 30 }],
+    splitWith: ['A'],
+    splitShares: { A: 30 },
+    isSettlement: true,
+    expenseAllocations: allocateSettlementToExpenses(baseExpenses, 'B', 'A', 30),
+  };
+
+  assert.deepEqual(firstSettlement.expenseAllocations, [
+    { expenseId: 'oldest-expense', from: 'B', to: 'A', amount: 30 },
+  ]);
+  let progress = getExpenseSettlementProgress(oldest, [firstSettlement, ...baseExpenses]);
+  assert.deepEqual(progress.partialMemberIds, ['B']);
+  assert.equal(progress.settledAmountsByMember.B, 30);
+  assert.deepEqual(progress.settledMemberIds, ['A']);
+
+  const secondSettlement = {
+    id: 'second-payment',
+    amount: 30,
+    paidBy: 'B',
+    payers: [{ member: 'B', amount: 30 }],
+    splitWith: ['A'],
+    splitShares: { A: 30 },
+    isSettlement: true,
+    expenseAllocations: allocateSettlementToExpenses(
+      [firstSettlement, ...baseExpenses],
+      'B',
+      'A',
+      30,
+    ),
+  };
+  assert.deepEqual(secondSettlement.expenseAllocations, [
+    { expenseId: 'oldest-expense', from: 'B', to: 'A', amount: 20 },
+    { expenseId: 'newest-expense', from: 'B', to: 'A', amount: 10 },
+  ]);
+
+  const activeExpenses = [secondSettlement, firstSettlement, ...baseExpenses];
+  progress = getExpenseSettlementProgress(oldest, activeExpenses);
+  assert.deepEqual(progress.settledMemberIds, ['A', 'B']);
+  assert.equal(progress.settledAmountsByMember.B, 50);
+  assert.deepEqual(progress.partialMemberIds, []);
+  progress = getExpenseSettlementProgress(newest, activeExpenses);
+  assert.deepEqual(progress.partialMemberIds, ['B']);
+  assert.equal(progress.settledAmountsByMember.B, 10);
+
+  const afterDeletingSecond = [firstSettlement, ...baseExpenses];
+  assert.equal(
+    getExpenseSettlementProgress(oldest, afterDeletingSecond).settledAmountsByMember.B,
+    30,
+  );
+  assert.equal(
+    getExpenseSettlementProgress(newest, afterDeletingSecond).settledAmountsByMember.B,
+    0,
+  );
+  assert.deepEqual(
+    calculateFinancials(['A', 'B'], afterDeletingSecond).balances,
+    { A: 70, B: -70 },
+  );
+});
+
+test('member transfers allocate against the expense current credit owner', () => {
+  const reassignedExpense = {
+    id: 'reassigned-expense',
+    amount: 100,
+    paidBy: 'A',
+    payers: [{ member: 'A', amount: 100 }],
+    splitWith: ['A', 'B'],
+    splitShares: { A: 50, B: 50 },
+    settledMemberIds: ['A'],
+    creditOwnerShares: [{ memberId: 'B', creditOwnerId: 'C', amount: 50 }],
+    datetime: '2026-01-02',
+  };
+  const allocations = allocateSettlementToExpenses([reassignedExpense], 'B', 'C', 25);
+  assert.deepEqual(allocations, [
+    { expenseId: 'reassigned-expense', from: 'B', to: 'C', amount: 25 },
+  ]);
+  const progress = getExpenseSettlementProgress(
+    reassignedExpense,
+    [{
+      id: 'partial-reassigned-payment',
+      isSettlement: true,
+      expenseAllocations: allocations,
+    }, reassignedExpense],
+  );
+  assert.equal(progress.settledAmountsByMember.B, 25);
+  assert.deepEqual(progress.partialMemberIds, ['B']);
 });
 
 function settleSuggestedDebt(members, expenses, debtor) {
@@ -345,7 +499,22 @@ test('new settlement transaction IDs avoid collisions with existing room entries
   assert.equal(secondId, `${firstId}-1`);
 });
 
-test('multi-debtor suggestions retain creditor pairing order after a single transfer', () => {
+test('default suggestions minimize transfers with deterministic member-order tie breaks', () => {
+  const members = ['D2', 'D1', 'C2', 'C1'];
+  const suggestions = buildSettlementSuggestions(members, {
+    D2: -50,
+    D1: -50,
+    C2: 50,
+    C1: 50,
+  });
+
+  assert.deepEqual(suggestions, [
+    { from: 'D2', to: 'C2', amount: '50.00' },
+    { from: 'D1', to: 'C1', amount: '50.00' },
+  ]);
+});
+
+test('minimal default pairings remain stable after a settlement and partial payment', () => {
   const members = ['XB', 'Eri', 'Achi', 'Jacob', 'Ayla', 'Wil'];
   const roomExpense = {
     id: 'group-expense',
@@ -359,6 +528,7 @@ test('multi-debtor suggestions retain creditor pairing order after a single tran
     splitWith: ['Achi', 'Jacob'],
     splitShares: { Achi: 4942.21, Jacob: 4794.74 },
   };
+  const before = calculateFinancials(members, [roomExpense]);
   const payment = {
     id: 'settlement-1',
     amount: 4289.04,
@@ -367,14 +537,20 @@ test('multi-debtor suggestions retain creditor pairing order after a single tran
     splitWith: ['XB'],
     splitShares: { XB: 4289.04 },
     isSettlement: true,
+    settlementPlan: applyTransferToSettlementPlan(
+      before.settlements,
+      'Achi',
+      'XB',
+      4289.04,
+    ),
+    settlementPlanUpdatedAt: 1,
   };
-  const before = calculateFinancials(members, [roomExpense]);
   const after = calculateFinancials(members, [payment, roomExpense]);
 
   assert.deepEqual(before.settlements, [
-    { from: 'Achi', to: 'XB', amount: '4289.04' },
-    { from: 'Achi', to: 'Ayla', amount: '653.17' },
-    { from: 'Jacob', to: 'Ayla', amount: '3898.11' },
+    { from: 'Achi', to: 'Ayla', amount: '4551.28' },
+    { from: 'Achi', to: 'XB', amount: '390.93' },
+    { from: 'Jacob', to: 'XB', amount: '3898.11' },
     { from: 'Jacob', to: 'Wil', amount: '896.63' },
   ]);
   assert.deepEqual(after.settlements, [
@@ -390,10 +566,35 @@ test('multi-debtor suggestions retain creditor pairing order after a single tran
     Ayla: 4551.28,
     Wil: 896.63,
   });
-  assert.deepEqual(
-    buildSettlementSuggestions(members, after.balances),
-    after.settlements,
+
+  const partialPayment = {
+    id: 'achi-ayla-partial',
+    amount: 300,
+    paidBy: 'Achi',
+    payers: [{ member: 'Achi', amount: 300 }],
+    splitWith: ['Ayla'],
+    splitShares: { Ayla: 300 },
+    isSettlement: true,
+    settlementPlan: applyTransferToSettlementPlan(after.settlements, 'Achi', 'Ayla', 300),
+    settlementPlanUpdatedAt: 2,
+  };
+  const afterPartialPayment = calculateFinancials(
+    members,
+    [partialPayment, payment, roomExpense],
   );
+  assert.deepEqual(afterPartialPayment.settlements, [
+    { from: 'Achi', to: 'Ayla', amount: '353.17' },
+    { from: 'Jacob', to: 'Ayla', amount: '3898.11' },
+    { from: 'Jacob', to: 'Wil', amount: '896.63' },
+  ]);
+  assert.deepEqual(afterPartialPayment.balances, {
+    XB: 0,
+    Eri: 0,
+    Achi: -353.17,
+    Jacob: -4794.74,
+    Ayla: 4251.28,
+    Wil: 896.63,
+  });
 });
 
 test('sequential Jacob repayments do not reassign the previous Ayla payment to Wil', () => {

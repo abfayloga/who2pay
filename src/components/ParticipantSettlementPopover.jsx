@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { getSettlementProgressSummary } from '../utils/settlement.js';
 import { getExpenseShares } from '../utils/splitShares';
 import { MemberTag } from './roomUi';
 
@@ -18,8 +19,12 @@ export default function ParticipantSettlementPopover({
   const [position, setPosition] = useState(null);
   const participants = [...new Set(expense.splitWith || [])];
   const settledMembers = new Set(expense.settledMemberIds || []);
+  const paymentSettledMembers = new Set(expense.paymentSettledMemberIds || []);
+  const settledAmounts = expense.settledAmountsByMember || {};
   const shares = getExpenseShares(expense);
-  const allSettled = participants.length > 0 && participants.every((member) => settledMembers.has(member));
+  const progressSummary = getSettlementProgressSummary(participants, expense);
+  const { settledCount, totalCount, partialCount, partialLabel } = progressSummary;
+  const allSettled = totalCount > 0 && settledCount === totalCount;
   const shareStateKey = [...settledMembers].sort().join('|');
 
   useLayoutEffect(() => {
@@ -85,8 +90,11 @@ export default function ParticipantSettlementPopover({
           <h3 className="text-sm font-semibold text-[#0f172a]">Participant shares</h3>
           <p className="mt-0.5 truncate text-xs text-[#64748b]" title={expense.desc}>{expense.desc}</p>
         </div>
-        <span className="shrink-0 rounded-full bg-[#f1f5f9] px-2 py-1 text-[11px] font-semibold tabular-nums text-[#475569]">
-          {settledMembers.size}/{participants.length}
+        <span
+          title={partialLabel || undefined}
+          className="shrink-0 rounded-full bg-[#f1f5f9] px-2 py-1 text-[11px] font-semibold tabular-nums text-[#475569]"
+        >
+          {settledCount}/{totalCount} settled{partialCount ? ` · ${partialCount} partial` : ''}
         </span>
       </div>
 
@@ -104,20 +112,28 @@ export default function ParticipantSettlementPopover({
       <ul className="space-y-1">
         {participants.map((member) => {
           const settled = settledMembers.has(member);
+          const settledAmount = Number(settledAmounts[member]) || 0;
+          const partiallySettled = !settled && settledAmount > 0;
+          const settledByPayment = paymentSettledMembers.has(member);
           return (
             <li key={member}>
               <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-[#f8fafc]">
                 <input
                   type="checkbox"
                   checked={settled}
-                  disabled={saving}
+                  disabled={saving || settledByPayment}
                   onChange={(event) => onSetParticipant(member, event.target.checked)}
-                  aria-label={`${settled ? 'Unsettle' : 'Settle'} ${member}'s share`}
+                  aria-label={settledByPayment
+                    ? `${member}'s share is settled by a recorded payment`
+                    : `${settled ? 'Unsettle' : 'Settle'} ${member}'s share`}
+                  title={settledByPayment ? 'Delete the recorded payment to reverse this share settlement' : undefined}
                   className="h-4 w-4 shrink-0 accent-[#0f766e]"
                 />
                 <MemberTag name={member} colors={colors} small />
                 <span className="ml-auto shrink-0 text-xs font-semibold tabular-nums text-[#334155]">
-                  {formatAmount(shares[member] || 0)}
+                  {partiallySettled
+                    ? `${formatAmount(settledAmount)} / ${formatAmount(shares[member] || 0)}`
+                    : formatAmount(shares[member] || 0)}
                 </span>
               </label>
             </li>

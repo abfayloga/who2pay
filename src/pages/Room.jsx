@@ -16,6 +16,8 @@ import { todayIsoDate } from '../utils/formatDate';
 import { sortTransactionsByDate } from '../utils/sortTransactions.js';
 import {
   calculateFinancials,
+  allocateSettlementToExpenses,
+  applyTransferToSettlementPlan,
   createPayerCreditTransfer,
   createSettlementOffsets,
   createSettlementTransactionId,
@@ -674,6 +676,24 @@ export default function Room() {
       splitShares: { [to]: rounded },
       datetime: date || todayIsoDate(),
       isSettlement: true,
+      expenseAllocations: allocateSettlementToExpenses(
+        currentExpenses,
+        from,
+        to,
+        rounded,
+      ),
+      settlementPlan: applyTransferToSettlementPlan(
+        currentFinancials.settlements,
+        from,
+        to,
+        rounded,
+      ),
+      settlementPlanUpdatedAt: Math.max(
+        Date.now(),
+        currentExpenses.reduce((latest, expense) => (
+          Math.max(latest, Number(expense.settlementPlanUpdatedAt) || 0)
+        ), 0) + 1,
+      ),
       ...(settlesFullDebt ? {
         balanceNeutral: true,
         settledExpenseIds: [...settledExpenseIds],

@@ -13,7 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { formatCompactDate, formatDate, todayIsoDate, toIsoDate } from '../utils/formatDate';
-import { getSettledMemberIds } from '../utils/settlement';
+import { getExpenseSettlementProgress, getSettlementProgressSummary } from '../utils/settlement';
 import { sortTransactionsByDate } from '../utils/sortTransactions.js';
 import { getExpenseShares } from '../utils/splitShares';
 import { EXPORT_HEADERS, TABLE_HEADERS, exportRowForTransaction, parseImportedTransactions, tableRowForTransaction, getPayers } from '../utils/tableTransactions';
@@ -88,7 +88,7 @@ export default function TransactionList({
     if (expense.isSettlement) return false;
     const participants = [...new Set(expense.splitWith || [])];
     if (!participants.length) return false;
-    const settledMembers = new Set(getSettledMemberIds(expense, expenses));
+    const settledMembers = new Set(getExpenseSettlementProgress(expense, expenses).settledMemberIds);
     return participants.every((member) => settledMembers.has(member));
   };
 
@@ -152,9 +152,9 @@ export default function TransactionList({
   const participantPopoverExpense = expenses.find(
     (entry) => !entry.isSettlement && String(entry.id) === String(participantPopover?.expenseId),
   ) || null;
-  const participantPopoverSettledIds = participantPopoverExpense
-    ? getSettledMemberIds(participantPopoverExpense, expenses)
-    : [];
+  const participantPopoverProgress = participantPopoverExpense
+    ? getExpenseSettlementProgress(participantPopoverExpense, expenses)
+    : null;
 
   const payerMoreButtonClass = 'payer-more-button shrink-0 rounded-full border border-[#cbd5e1] bg-[#f8fafc] px-1.5 py-0.5 text-[10px] font-semibold leading-4 text-[#475569] hover:bg-[#e2e8f0]';
   const renderPayerSummary = (expense) => {
@@ -317,10 +317,10 @@ export default function TransactionList({
 
   const actionsFor = (expense, rowKey) => {
     const participants = [...new Set(expense.splitWith || [])];
-    const settledIds = getSettledMemberIds(expense, expenses);
-    const settledMembers = new Set(settledIds);
-    const settledCount = participants.filter((member) => settledMembers.has(member)).length;
-    const complete = participants.length > 0 && settledCount === participants.length;
+    const progress = getExpenseSettlementProgress(expense, expenses);
+    const progressSummary = getSettlementProgressSummary(participants, progress);
+    const { settledCount, totalCount, partialLabel } = progressSummary;
+    const complete = totalCount > 0 && settledCount === totalCount;
     const openParticipantPopover = (anchor) => {
       if (settlingKey !== null || !participants.length) return;
       setParticipantPopover({ expenseId: expense.id, anchor });
@@ -332,18 +332,18 @@ export default function TransactionList({
           onClick={(event) => openParticipantPopover(event.currentTarget)}
           disabled={settlingKey !== null}
           aria-label={complete
-            ? `Review settled transaction, ${settledCount} of ${participants.length}`
-            : `Settle transaction, ${settledCount} of ${participants.length} participants settled`}
+            ? `Review settled transaction, ${settledCount} of ${totalCount}`
+            : `Settle transaction, ${settledCount} of ${totalCount} participants settled${partialLabel ? `, ${partialLabel}` : ''}`}
           title={complete ? 'Review or undo participant settlements' : 'Settle this individual transaction'}
           className={`inline-flex min-h-[34px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border px-3.5 py-1 text-[11px] font-semibold disabled:opacity-50 md:min-h-[28px] md:px-1 md:text-[10px] ${complete ? 'border-[#bbf7d0] bg-[#f0fdf4] text-[#166534]' : 'min-w-[64px] border-[#99f6e4] bg-[#f0fdfa] text-[#0f766e] transition hover:bg-[#ccfbf1]'}`}
         >
           {complete ? (
-            <>Settled ({settledCount}/{participants.length})</>
+            <>Settled ({settledCount}/{totalCount})</>
           ) : (
             <>
               <span>Settle</span>
               <span className="settlement-fraction-badge rounded-full border border-[#cbd5e1] bg-white/70 px-1 py-0.5 text-[9px] font-semibold leading-none tabular-nums text-[#475569]">
-                {settledCount}/{participants.length}
+                {settledCount}/{totalCount}
               </span>
             </>
           )}
@@ -739,7 +739,13 @@ export default function TransactionList({
 
       {participantPopoverExpense && participantPopover?.anchor?.isConnected && (
         <ParticipantSettlementPopover
-          expense={{ ...participantPopoverExpense, settledMemberIds: participantPopoverSettledIds }}
+          expense={{
+            ...participantPopoverExpense,
+            settledMemberIds: participantPopoverProgress.settledMemberIds,
+            partialMemberIds: participantPopoverProgress.partialMemberIds,
+            settledAmountsByMember: participantPopoverProgress.settledAmountsByMember,
+            paymentSettledMemberIds: participantPopoverProgress.paymentSettledMemberIds,
+          }}
           anchor={participantPopover.anchor}
           colors={colors}
           currentUser={currentUser}

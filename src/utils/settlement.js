@@ -1,4 +1,5 @@
 import { getExpenseShares, cents, allocateCents } from './splitShares.js';
+import { toIsoDate } from './formatDate.js';
 
 export function createSettlementTransactionId(expenses, timestamp = Date.now(), randomValue = Math.random()) {
   const baseId = `settlement-${timestamp}-${randomValue.toString(36).slice(2) || '0'}`;
@@ -15,13 +16,19 @@ export function createSettlementTransactionId(expenses, timestamp = Date.now(), 
 export function buildSettlementSuggestions(members, balances) {
   const debtors = [];
   const creditors = [];
+  const memberOrder = new Map(members.map((person, index) => [person, index]));
 
-  // Keep the room's member order stable instead of reshuffling by balance size.
   members.forEach((person) => {
     const balanceCents = Math.round((Number(balances[person]) || 0) * 100);
     if (balanceCents < -1) debtors.push({ person, cents: -balanceCents });
     else if (balanceCents > 1) creditors.push({ person, cents: balanceCents });
   });
+  debtors.sort((first, second) => (
+    second.cents - first.cents || memberOrder.get(first.person) - memberOrder.get(second.person)
+  ));
+  creditors.sort((first, second) => (
+    second.cents - first.cents || memberOrder.get(first.person) - memberOrder.get(second.person)
+  ));
 
   const settlements = [];
   let debtorIndex = 0;
@@ -47,6 +54,94 @@ export function buildSettlementSuggestions(members, balances) {
   }
 
   return settlements;
+}
+
+export function applyTransferToSettlementPlan(plan, from, to, amount) {
+  let remainingPaymentCents = Math.max(0, Math.round(Number(amount) * 100));
+  const updatedPlan = [];
+
+  plan.forEach((pairing) => {
+    let pairingCents = Math.max(0, Math.round(Number(pairing.amount) * 100));
+    if (pairing.from === from && pairing.to === to && remainingPaymentCents > 0) {
+      const appliedCents = Math.min(pairingCents, remainingPaymentCents);
+      pairingCents -= appliedCents;
+      remainingPaymentCents -= appliedCents;
+    }
+    if (pairingCents > 0) {
+      updatedPlan.push({
+        ...pairing,
+        amount: (pairingCents / 100).toFixed(2),
+      });
+    }
+  });
+
+  return updatedPlan;
+}
+
+function getLatestSettlementPlan(expenses) {
+  let latestPlan = null;
+  expenses.forEach((expense, index) => {
+    if (!Array.isArray(expense.settlementPlan)) return;
+    const updatedAt = Number(expense.settlementPlanUpdatedAt) || 0;
+    if (!latestPlan
+      || updatedAt > latestPlan.updatedAt
+      || (updatedAt === latestPlan.updatedAt && index > latestPlan.index)) {
+      latestPlan = { plan: expense.settlementPlan, updatedAt, index };
+    }
+  });
+  return latestPlan?.plan || null;
+}
+
+function reconcileSettlementSuggestions(members, balances, plan) {
+  if (!Array.isArray(plan) || !plan.length) {
+    return buildSettlementSuggestions(members, balances);
+  }
+
+  const remainingCents = new Map(members.map((person) => [
+    person,
+    Math.round((Number(balances[person]) || 0) * 100),
+  ]));
+  const reconciled = [];
+  const addPairing = (from, to, amountCents) => {
+    const existing = reconciled.find((pairing) => pairing.from === from && pairing.to === to);
+    if (existing) existing.cents += amountCents;
+    else reconciled.push({ from, to, cents: amountCents });
+  };
+
+  plan.forEach((pairing) => {
+    if (!remainingCents.has(pairing.from) || !remainingCents.has(pairing.to)) return;
+    const plannedCents = Math.round(Number(pairing.amount) * 100);
+    const debtorCents = -(remainingCents.get(pairing.from) || 0);
+    const creditorCents = remainingCents.get(pairing.to) || 0;
+    if (!Number.isSafeInteger(plannedCents) || plannedCents <= 0
+      || debtorCents <= 1 || creditorCents <= 1) return;
+
+    const amountCents = Math.min(plannedCents, debtorCents, creditorCents);
+    addPairing(pairing.from, pairing.to, amountCents);
+    remainingCents.set(pairing.from, remainingCents.get(pairing.from) + amountCents);
+    remainingCents.set(pairing.to, remainingCents.get(pairing.to) - amountCents);
+  });
+
+  const remainingBalances = Object.fromEntries(members.map((person) => [
+    person,
+    (remainingCents.get(person) || 0) / 100,
+  ]));
+  buildSettlementSuggestions(members, remainingBalances).forEach((pairing) => {
+    addPairing(pairing.from, pairing.to, Math.round(Number(pairing.amount) * 100));
+  });
+
+  const memberOrder = new Map(members.map((person, index) => [person, index]));
+  reconciled.sort((first, second) => (
+    memberOrder.get(first.from) - memberOrder.get(second.from)
+    || (Number(balances[second.to]) || 0) - (Number(balances[first.to]) || 0)
+    || memberOrder.get(first.to) - memberOrder.get(second.to)
+  ));
+
+  return reconciled.map(({ from, to, cents: amountCents }) => ({
+    from,
+    to,
+    amount: (amountCents / 100).toFixed(2),
+  }));
 }
 
 export function calculateFinancials(members, expenses) {
@@ -217,7 +312,11 @@ export function calculateFinancials(members, expenses) {
       : 100,
   };
 
-  const settlements = buildSettlementSuggestions(members, balances);
+  const settlements = reconcileSettlementSuggestions(
+    members,
+    balances,
+    getLatestSettlementPlan(expenses),
+  );
 
   return {
     balances,
@@ -296,6 +395,16 @@ export function getCreditOwnerShares(expense) {
     creditOwnerId: transfer.to,
     amount: transfer.amount,
   }));
+}
+
+function expenseRepaymentTransfers(expense) {
+  return getCreditOwnerShares(expense)
+    .filter((share) => share.memberId !== share.creditOwnerId)
+    .map((share) => ({
+      from: share.memberId,
+      to: share.creditOwnerId,
+      amount: Number(share.amount),
+    }));
 }
 
 export function initializeCreditOwnerShares(expense, previousExpense = null) {
@@ -653,7 +762,7 @@ export function transfersForExpense(expense) {
 
 // Rebuild per-expense repayment checks from saved settlements, including older records without an index.
 export function repaymentsForExpense(expense, entries = []) {
-  const transfers = transfersForExpense(expense);
+  const transfers = expenseRepaymentTransfers(expense);
   const recorded = entries.filter((entry) =>
     entry.isSettlement && !entry.balanceNeutral && String(entry.sourceExpenseId) === String(expense?.id)
   );
@@ -675,4 +784,181 @@ export function repaymentsForExpense(expense, entries = []) {
     }
     return { ...transfer, index, paid: Boolean(matched) };
   });
+}
+
+function addAllocationCents(allocations, from, to, amount) {
+  const amountCents = Math.round(Number(amount) * 100);
+  if (!from || !to || from === to || !Number.isSafeInteger(amountCents) || amountCents <= 0) return;
+  const key = JSON.stringify([from, to]);
+  allocations.set(key, (allocations.get(key) || 0) + amountCents);
+}
+
+function expenseAllocationCents(expense, entries) {
+  const allocations = new Map();
+  (expense.settlementCashEvents || []).forEach((event) => {
+    addAllocationCents(allocations, event.from, event.to, event.amount);
+  });
+
+  entries.forEach((entry) => {
+    if (!entry.isSettlement || !Array.isArray(entry.expenseAllocations)) return;
+    entry.expenseAllocations
+      .filter((allocation) => String(allocation.expenseId) === String(expense.id))
+      .forEach((allocation) => {
+        addAllocationCents(allocations, allocation.from, allocation.to, allocation.amount);
+      });
+  });
+
+  const legacySettlements = entries.filter((entry) => (
+    entry.isSettlement
+    && !Array.isArray(entry.expenseAllocations)
+    && !entry.balanceNeutral
+    && String(entry.sourceExpenseId) === String(expense.id)
+  ));
+  repaymentsForExpense(expense, legacySettlements).forEach((repayment) => {
+    if (repayment.paid) addAllocationCents(allocations, repayment.from, repayment.to, repayment.amount);
+  });
+
+  return allocations;
+}
+
+export function getExpenseSettlementProgress(expense, entries = []) {
+  if (!expense || expense.isSettlement) {
+    return {
+      settledMemberIds: [],
+      paymentSettledMemberIds: [],
+      partialMemberIds: [],
+      settledAmountsByMember: {},
+      totalAmountsByMember: {},
+      obligations: [],
+    };
+  }
+
+  const participants = [...new Set(expense.splitWith || [])];
+  const shares = getExpenseShares(expense);
+  const previouslySettled = new Set(getSettledMemberIds(expense, entries));
+  const remainingAllocations = expenseAllocationCents(expense, entries);
+  const settledAmountsCents = Object.fromEntries(participants.map((member) => [member, 0]));
+  const memberObligations = new Map(participants.map((member) => [member, []]));
+
+  const obligations = expenseRepaymentTransfers(expense).map((transfer) => {
+    const amountCents = Math.max(0, Math.round(Number(transfer.amount) * 100));
+    const key = JSON.stringify([transfer.from, transfer.to]);
+    const allocatedCents = previouslySettled.has(transfer.from)
+      ? amountCents
+      : Math.min(amountCents, remainingAllocations.get(key) || 0);
+    if (!previouslySettled.has(transfer.from)) {
+      remainingAllocations.set(key, Math.max(0, (remainingAllocations.get(key) || 0) - allocatedCents));
+    }
+    if (settledAmountsCents[transfer.from] !== undefined) {
+      settledAmountsCents[transfer.from] += allocatedCents;
+      memberObligations.get(transfer.from).push({
+        from: transfer.from,
+        to: transfer.to,
+        amountCents,
+        allocatedCents,
+      });
+    }
+    return {
+      ...transfer,
+      amountCents,
+      allocatedCents,
+      remainingCents: amountCents - allocatedCents,
+    };
+  });
+
+  const settledMemberIds = new Set(previouslySettled);
+  const paymentSettledMemberIds = new Set();
+  participants.forEach((member) => {
+    const memberTransfers = memberObligations.get(member);
+    if (previouslySettled.has(member)) {
+      settledAmountsCents[member] = Math.max(0, Math.round(Number(shares[member]) * 100));
+      return;
+    }
+    if (memberTransfers.length && memberTransfers.every((transfer) => (
+      transfer.allocatedCents >= transfer.amountCents
+    ))) {
+      settledMemberIds.add(member);
+      paymentSettledMemberIds.add(member);
+    }
+  });
+
+  const settledAmountsByMember = {};
+  const totalAmountsByMember = {};
+  const partialMemberIds = [];
+  participants.forEach((member) => {
+    const totalCents = Math.max(0, Math.round(Number(shares[member]) * 100));
+    const settledCents = settledMemberIds.has(member)
+      ? totalCents
+      : Math.min(totalCents, settledAmountsCents[member] || 0);
+    settledAmountsByMember[member] = settledCents / 100;
+    totalAmountsByMember[member] = totalCents / 100;
+    if (settledCents > 0 && settledCents < totalCents) partialMemberIds.push(member);
+  });
+
+  return {
+    settledMemberIds: [...settledMemberIds],
+    paymentSettledMemberIds: [...paymentSettledMemberIds],
+    partialMemberIds,
+    settledAmountsByMember,
+    totalAmountsByMember,
+    obligations: obligations.map((obligation) => ({
+      ...obligation,
+      allocatedAmount: obligation.allocatedCents / 100,
+      remainingAmount: obligation.remainingCents / 100,
+    })),
+  };
+}
+
+export function getSettlementProgressSummary(participants, progress = {}) {
+  const memberNames = [...new Set(participants || [])];
+  const settledMembers = new Set(progress.settledMemberIds || []);
+  const partialMembers = new Set(progress.partialMemberIds || []);
+  const settledCount = memberNames.filter((member) => settledMembers.has(member)).length;
+  const partialCount = memberNames.filter((member) => (
+    !settledMembers.has(member) && partialMembers.has(member)
+  )).length;
+
+  return {
+    settledCount,
+    totalCount: memberNames.length,
+    partialCount,
+    partialLabel: partialCount
+      ? `${partialCount} partially settled share${partialCount === 1 ? '' : 's'}`
+      : '',
+  };
+}
+
+export function allocateSettlementToExpenses(expenses, from, to, amount) {
+  let remainingCents = Math.round(Number(amount) * 100);
+  if (!from || !to || from === to || !Number.isSafeInteger(remainingCents) || remainingCents <= 0) return [];
+
+  const candidates = expenses
+    .filter((expense) => !expense.isSettlement && (expense.splitWith || []).includes(from))
+    .map((expense, index) => ({ expense, index, date: toIsoDate(expense.datetime) }))
+    .sort((first, second) => (
+      (first.date || '9999-12-31').localeCompare(second.date || '9999-12-31')
+      || String(first.expense.id).localeCompare(String(second.expense.id))
+      || first.index - second.index
+    ));
+  const allocations = [];
+
+  candidates.forEach(({ expense }) => {
+    if (remainingCents <= 0) return;
+    const progress = getExpenseSettlementProgress(expense, expenses);
+    progress.obligations.forEach((obligation) => {
+      if (remainingCents <= 0 || obligation.from !== from || obligation.to !== to) return;
+      const availableCents = Math.max(0, Math.round(obligation.remainingCents));
+      const allocatedCents = Math.min(remainingCents, availableCents);
+      if (allocatedCents <= 0) return;
+      allocations.push({
+        expenseId: expense.id,
+        from,
+        to,
+        amount: allocatedCents / 100,
+      });
+      remainingCents -= allocatedCents;
+    });
+  });
+
+  return allocations;
 }
