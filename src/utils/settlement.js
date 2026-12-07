@@ -1,5 +1,54 @@
 import { getExpenseShares, cents, allocateCents } from './splitShares.js';
 
+export function createSettlementTransactionId(expenses, timestamp = Date.now(), randomValue = Math.random()) {
+  const baseId = `settlement-${timestamp}-${randomValue.toString(36).slice(2) || '0'}`;
+  const existingIds = new Set(expenses.map((expense) => String(expense.id)));
+  let candidate = baseId;
+  let suffix = 1;
+  while (existingIds.has(candidate)) {
+    candidate = `${baseId}-${suffix}`;
+    suffix += 1;
+  }
+  return candidate;
+}
+
+export function buildSettlementSuggestions(members, balances) {
+  const debtors = [];
+  const creditors = [];
+
+  // Keep the room's member order stable instead of reshuffling by balance size.
+  members.forEach((person) => {
+    const balanceCents = Math.round((Number(balances[person]) || 0) * 100);
+    if (balanceCents < -1) debtors.push({ person, cents: -balanceCents });
+    else if (balanceCents > 1) creditors.push({ person, cents: balanceCents });
+  });
+
+  const settlements = [];
+  let debtorIndex = 0;
+  let creditorIndex = 0;
+
+  while (debtorIndex < debtors.length && creditorIndex < creditors.length) {
+    const matchCents = Math.min(
+      debtors[debtorIndex].cents,
+      creditors[creditorIndex].cents,
+    );
+    if (matchCents > 0) {
+      settlements.push({
+        from: debtors[debtorIndex].person,
+        to: creditors[creditorIndex].person,
+        amount: (matchCents / 100).toFixed(2),
+      });
+    }
+
+    debtors[debtorIndex].cents -= matchCents;
+    creditors[creditorIndex].cents -= matchCents;
+    if (debtors[debtorIndex].cents === 0) debtorIndex += 1;
+    if (creditors[creditorIndex].cents === 0) creditorIndex += 1;
+  }
+
+  return settlements;
+}
+
 export function calculateFinancials(members, expenses) {
   const balances = {};
   const totalPaid = {};
@@ -168,42 +217,7 @@ export function calculateFinancials(members, expenses) {
       : 100,
   };
 
-  // 3. Debt Minimization Algorithm
-  const debtors = [];
-  const creditors = [];
-
-  Object.entries(balances).forEach(([person, balance]) => {
-    const rounded = Math.round(balance * 100) / 100;
-    if (rounded < -0.01) debtors.push({ person, amount: -rounded });
-    else if (rounded > 0.01) creditors.push({ person, amount: rounded });
-  });
-
-  debtors.sort((a, b) => b.amount - a.amount);
-  creditors.sort((a, b) => b.amount - a.amount);
-
-  const settlements = [];
-  let i = 0;
-  let j = 0;
-
-  const debtorList = debtors.map((d) => ({ ...d }));
-  const creditorList = creditors.map((c) => ({ ...c }));
-
-  while (i < debtorList.length && j < creditorList.length) {
-    const matchAmount = Math.min(debtorList[i].amount, creditorList[j].amount);
-    if (matchAmount > 0.009) {
-      settlements.push({
-        from: debtorList[i].person,
-        to: creditorList[j].person,
-        amount: matchAmount.toFixed(2),
-      });
-    }
-
-    debtorList[i].amount -= matchAmount;
-    creditorList[j].amount -= matchAmount;
-
-    if (debtorList[i].amount < 0.01) i++;
-    if (creditorList[j].amount < 0.01) j++;
-  }
+  const settlements = buildSettlementSuggestions(members, balances);
 
   return {
     balances,
@@ -215,6 +229,34 @@ export function calculateFinancials(members, expenses) {
     settlementProgress,
     settlements,
   };
+}
+
+export function shouldConsolidateFullRepayment(expenses, financials, from, to, amount) {
+  const priorTransferInvolvingMember = expenses.some((expense) => {
+    if (!expense.isSettlement || expense.internalSettlementOffset) return false;
+    const payers = Array.isArray(expense.payers) && expense.payers.length
+      ? expense.payers.map((payer) => payer.member)
+      : [expense.paidBy];
+    return payers.includes(from) || (expense.splitWith || []).includes(from);
+  });
+  if (priorTransferInvolvingMember) return false;
+
+  const remainingDebt = Math.max(0, -(Number(financials.balances[from]) || 0));
+  const settlesFullRepayment = financials.settlements.some((suggestion) => (
+    suggestion.from === from
+    && suggestion.to === to
+    && Math.abs(Number(suggestion.amount) - remainingDebt) < 0.01
+  ));
+  const hasUnsettledShares = expenses.some((expense) => (
+    !expense.isSettlement
+    && (expense.splitWith || []).includes(from)
+    && !getSettledMemberIds(expense, expenses).includes(from)
+  ));
+
+  return hasUnsettledShares
+    && settlesFullRepayment
+    && remainingDebt > 0.01
+    && Math.abs(Number(amount) - remainingDebt) < 0.01;
 }
 
 export function getSettledMemberIds(expense, entries = []) {
@@ -304,24 +346,45 @@ export function getTransferSettledExpenseIds(settlement, expenses) {
   const member = settlement.paidBy || settlement.payers?.[0]?.member;
   if (!member) return [];
 
-  if (Array.isArray(settlement.settledExpenseIds)) {
-    return [...new Set([
-      ...settlement.settledExpenseIds,
-      ...(settlement.creditOwnerChanges || []).map((change) => change.expenseId),
-      ...(settlement.settlementStatusChanges || []).map((change) => change.expenseId),
-      ...(settlement.balanceNeutralChanges || []).map((change) => change.expenseId),
-    ])].filter((id) => expenses.some(
+  const recordedExpenseIds = [
+    ...(Array.isArray(settlement.settledExpenseIds) ? settlement.settledExpenseIds : []),
+    ...(settlement.creditOwnerChanges || []).map((change) => change.expenseId),
+    ...(settlement.settlementStatusChanges || []).map((change) => change.expenseId),
+    ...(settlement.balanceNeutralChanges || []).map((change) => change.expenseId),
+  ];
+  const hasRecordedChanges = Array.isArray(settlement.settledExpenseIds)
+    || Array.isArray(settlement.creditOwnerChanges)
+    || Array.isArray(settlement.settlementStatusChanges)
+    || Array.isArray(settlement.balanceNeutralChanges);
+  if (hasRecordedChanges) {
+    return [...new Set(recordedExpenseIds)].filter((id) => expenses.some(
       (expense) => !expense.isSettlement && String(expense.id) === String(id),
     ));
   }
 
-  return expenses.filter((expense) => {
+  const expensesTrackedByOtherSettlements = new Set(expenses
+    .filter((entry) => (
+      entry !== settlement
+      && entry.isSettlement
+      && entry.balanceNeutral
+      && (entry.paidBy || entry.payers?.[0]?.member) === member
+    ))
+    .flatMap((entry) => [
+      ...(Array.isArray(entry.settledExpenseIds) ? entry.settledExpenseIds : []),
+      ...(entry.creditOwnerChanges || []).map((change) => change.expenseId),
+      ...(entry.settlementStatusChanges || []).map((change) => change.expenseId),
+      ...(entry.balanceNeutralChanges || []).map((change) => change.expenseId),
+    ])
+    .map(String));
+  const legacyCandidates = expenses.filter((expense) => {
     if (expense.isSettlement || !(expense.splitWith || []).includes(member)) return false;
+    if (expensesTrackedByOtherSettlements.has(String(expense.id))) return false;
     const payers = Array.isArray(expense.payers) && expense.payers.length
       ? expense.payers.map((payer) => payer.member)
       : [expense.paidBy];
     return !payers.includes(member) && getSettledMemberIds(expense, expenses).includes(member);
-  }).map((expense) => expense.id);
+  });
+  return legacyCandidates.length === 1 ? [legacyCandidates[0].id] : [];
 }
 
 export function undoTransferSettlement(expenses, settlement) {
@@ -390,6 +453,34 @@ export function undoTransferSettlement(expenses, settlement) {
     }
     return restored;
   });
+}
+
+export function removeTransactionAtIndex(expenses, index) {
+  if (!Number.isInteger(index) || index < 0 || index >= expenses.length) return null;
+
+  const transaction = expenses[index];
+  const removedIndexes = new Set([index]);
+  const matchingIds = expenses.filter((expense) => String(expense.id) === String(transaction.id));
+  if (transaction.isSettlement && matchingIds.length === 1) {
+    expenses.forEach((expense, expenseIndex) => {
+      if (String(expense.sourceTransferId) === String(transaction.id)) {
+        removedIndexes.add(expenseIndex);
+      }
+    });
+  }
+
+  const removed = [...removedIndexes]
+    .sort((first, second) => first - second)
+    .map((expenseIndex) => expenses[expenseIndex]);
+  const restoredExpenses = transaction.isSettlement
+    ? undoTransferSettlement(expenses, transaction)
+    : expenses;
+
+  return {
+    transaction,
+    removed,
+    expenses: restoredExpenses.filter((_, expenseIndex) => !removedIndexes.has(expenseIndex)),
+  };
 }
 
 export function createSettlementOffsets(expenses, debtor, creditor, transferId, datetime) {

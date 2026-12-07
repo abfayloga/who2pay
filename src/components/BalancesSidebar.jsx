@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Activity, ArrowLeftRight, Check, PieChart, Plus, Receipt, Trash2, X } from 'lucide-react';
 import { CURRENCIES } from '../utils/currency';
 import { MEMBER_PALETTE, memberColor } from '../utils/memberColor';
+import { buildOverviewMetrics } from '../utils/overviewMetrics';
 import { cardClass, fieldClass, primaryButton, secondaryButton } from '../utils/uiClasses';
 import { CardHeading, MemberTag, ModalFrame } from './roomUi';
 
@@ -41,7 +42,6 @@ export function GroupSummary({
   colors,
   currentUser,
   balances,
-  netCashFlow,
   totalPaid,
   totalShare,
   savingCurrency,
@@ -54,22 +54,22 @@ export function GroupSummary({
   transferLocked,
 }) {
   const [showAllMembers, setShowAllMembers] = useState(false);
-  const totalExpenses = expenses.filter((expense) => !expense.isSettlement)
-    .reduce((total, expense) => total + (Number(expense.amount) || 0), 0);
-  const chartRows = members.map((name) => {
-    const spent = Number(totalPaid[name]) || 0;
-    const share = Number(totalShare[name]) || 0;
-    const cashFlow = Number(netCashFlow[name]) || 0;
-    const isCreditor = spent > share;
-    const settled = Math.min(
-      Math.abs(spent - share),
-      Math.max(0, isCreditor ? cashFlow : -cashFlow),
-    );
-    return { name, spent, share, settled, isCreditor };
-  }).sort((first, second) => {
-    if (first.name === currentUser) return -1;
-    if (second.name === currentUser) return 1;
-    return second.spent - first.spent || first.name.localeCompare(second.name);
+  const {
+    totalExpenses,
+    chartRows,
+    currentUserShare,
+    currentUserSpent,
+    pendingTotal,
+    receivableTotal,
+    relevantSettlements,
+  } = buildOverviewMetrics({
+    members,
+    expenses,
+    balances,
+    totalPaid,
+    totalShare,
+    settlements,
+    currentUser,
   });
   const rawMax = Math.max(
     0,
@@ -93,15 +93,6 @@ export function GroupSummary({
       return formatAmount(value);
     }
   };
-  const currentUserShare = Number(totalShare[currentUser]) || 0;
-  const currentUserSpent = Number(totalPaid[currentUser]) || 0;
-  const pendingTotal = settlements
-    .filter((entry) => entry.from === currentUser)
-    .reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-  const receivableTotal = settlements
-    .filter((entry) => entry.to === currentUser)
-    .reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-  const relevantSettlements = settlements.filter((entry) => entry.from === currentUser || entry.to === currentUser);
 
   return (
     <section id="overview" className={`${cardClass} scroll-mt-24 rounded-[22px]`}>
@@ -145,19 +136,14 @@ export function GroupSummary({
         <section aria-label="Member spending and settlement progress">
           <h3 className="mb-3 text-sm font-semibold text-[#0f172a]">Spent vs. share</h3>
           <div className="space-y-3">
-            {chartRows.map(({ name, spent, share, settled: settledAmount, isCreditor }, index) => {
+            {chartRows.map(({ name, spent, share, balance, settled: settledAmount, isCreditor }, index) => {
               const spentWidth = `${Math.min(100, (spent / maxScaleValue) * 100)}%`;
               const sharePosition = `${Math.min(100, (share / maxScaleValue) * 100)}%`;
               const difference = Math.abs(spent - share);
-              const cashFlow = Number(netCashFlow[name]) || 0;
-              const currentBalance = Math.round((Number(balances[name]) || 0) * 100) / 100;
               const settledStart = isCreditor ? spent - settledAmount : spent;
               const settledWidth = `${Math.min(100, (settledAmount / maxScaleValue) * 100)}%`;
               const settledPosition = `${Math.min(100, (settledStart / maxScaleValue) * 100)}%`;
-              const settledLabel = cashFlow > 0.01
-                ? `+${formatAmount(cashFlow)} received`
-                : cashFlow < -0.01 ? `−${formatAmount(Math.abs(cashFlow))} paid` : formatAmount(0);
-              const exactTooltip = `Spent: ${formatAmount(spent)} · Share: ${formatAmount(share)} · Settled: ${settledLabel} · ${formatAmount(Math.abs(currentBalance))} remaining`;
+              const exactTooltip = `Spent: ${formatAmount(spent)} · Share: ${formatAmount(share)} · Settled: ${formatAmount(settledAmount)} · ${formatAmount(Math.abs(balance))} remaining`;
               return (
                 <div
                   key={name}

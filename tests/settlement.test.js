@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { buildOverviewMetrics } from '../src/utils/overviewMetrics.js';
 import {
   calculateFinancials,
+  buildSettlementSuggestions,
   createPayerCreditTransfer,
   createSettlementOffsets,
+  createSettlementTransactionId,
   initializeCreditOwnerShares,
   getSettledMemberIds,
   getUnsettledPayerCredit,
+  removeTransactionAtIndex,
   reassignUnsettledPayerCredits,
+  shouldConsolidateFullRepayment,
   undoTransferSettlement,
 } from '../src/utils/settlement.js';
 
@@ -186,6 +191,368 @@ test('partial transfer rows continue to reduce balances without settling the par
   assert.deepEqual(financials.totalShare, { A: 50, B: 50 });
   assert.deepEqual(financials.totalSettled, { A: 50, B: 25 });
   assert.deepEqual(getSettledMemberIds(expense), ['A']);
+});
+
+test('deleting one duplicate-ID settlement preserves earlier settlements and reverses only its amount', () => {
+  const expense = {
+    id: 'achi-expense',
+    desc: 'Dinner',
+    amount: 100,
+    paidBy: 'PJ',
+    payers: [{ member: 'PJ', amount: 100 }],
+    splitWith: ['PJ', 'Achi'],
+    splitShares: { PJ: 50, Achi: 50 },
+    settledMemberIds: ['PJ'],
+  };
+  const earlierSettlement = {
+    id: 'duplicate-settlement-id',
+    desc: 'Earlier settlement',
+    amount: 10,
+    paidBy: 'Achi',
+    splitWith: ['PJ'],
+    splitShares: { PJ: 10 },
+    isSettlement: true,
+  };
+  const recentSettlement = {
+    ...earlierSettlement,
+    desc: 'Recent settlement',
+    amount: 15,
+    splitShares: { PJ: 15 },
+  };
+  const expenses = [recentSettlement, earlierSettlement, expense];
+  const beforeDeletion = calculateFinancials(['PJ', 'Achi'], expenses);
+
+  const removal = removeTransactionAtIndex(expenses, 0);
+
+  assert.deepEqual(removal.removed, [recentSettlement]);
+  assert.deepEqual(removal.expenses.map(({ desc }) => desc), ['Earlier settlement', 'Dinner']);
+  assert.deepEqual(beforeDeletion.balances, { PJ: 25, Achi: -25 });
+  assert.deepEqual(calculateFinancials(['PJ', 'Achi'], removal.expenses).balances, {
+    PJ: 40,
+    Achi: -40,
+  });
+});
+
+test('deleting a legacy settlement preserves previously settled expenses and settlement rows', () => {
+  const earlierExpense = {
+    id: 'earlier-expense',
+    amount: 100,
+    paidBy: 'Ayla',
+    payers: [{ member: 'Ayla', amount: 100 }],
+    splitWith: ['Ayla', 'Jacob'],
+    splitShares: { Ayla: 50, Jacob: 50 },
+    settledMemberIds: ['Ayla', 'Jacob'],
+  };
+  const laterExpense = {
+    ...earlierExpense,
+    id: 'later-expense',
+    settledMemberIds: ['Ayla', 'Jacob'],
+  };
+  const earlierSettlement = {
+    id: 'earlier-settlement',
+    amount: 50,
+    paidBy: 'Jacob',
+    splitWith: ['Ayla'],
+    splitShares: { Ayla: 50 },
+    isSettlement: true,
+    balanceNeutral: true,
+    settledExpenseIds: ['earlier-expense'],
+  };
+  const selectedSettlement = {
+    id: 'selected-settlement',
+    amount: 50,
+    paidBy: 'Jacob',
+    splitWith: ['Ayla'],
+    splitShares: { Ayla: 50 },
+    isSettlement: true,
+    balanceNeutral: true,
+  };
+  const expenses = [selectedSettlement, earlierSettlement, laterExpense, earlierExpense];
+
+  const removal = removeTransactionAtIndex(expenses, 0);
+
+  assert.deepEqual(removal.removed, [selectedSettlement]);
+  assert.deepEqual(removal.expenses.map(({ id }) => id), [
+    'earlier-settlement',
+    'later-expense',
+    'earlier-expense',
+  ]);
+  assert.deepEqual(
+    removal.expenses
+      .filter((expense) => !expense.isSettlement)
+      .map((expense) => expense.settledMemberIds),
+    [['Ayla'], ['Ayla', 'Jacob']],
+  );
+  assert.deepEqual(
+    calculateFinancials(['Ayla', 'Jacob'], removal.expenses).balances,
+    { Ayla: 50, Jacob: -50 },
+  );
+});
+
+test('deleting one linked settlement reverses only its expense status changes', () => {
+  const earlierExpense = {
+    id: 'earlier-expense',
+    amount: 100,
+    paidBy: 'Ayla',
+    payers: [{ member: 'Ayla', amount: 100 }],
+    splitWith: ['Ayla', 'Jacob'],
+    splitShares: { Ayla: 50, Jacob: 50 },
+    settledMemberIds: ['Ayla', 'Jacob'],
+  };
+  const laterExpense = {
+    ...earlierExpense,
+    id: 'later-expense',
+    settledMemberIds: ['Ayla', 'Jacob'],
+  };
+  const earlierSettlement = {
+    id: 'earlier-settlement',
+    amount: 50,
+    paidBy: 'Jacob',
+    splitWith: ['Ayla'],
+    splitShares: { Ayla: 50 },
+    isSettlement: true,
+    balanceNeutral: true,
+    settledExpenseIds: ['earlier-expense'],
+  };
+  const selectedSettlement = {
+    ...earlierSettlement,
+    id: 'selected-settlement',
+    settledExpenseIds: ['later-expense'],
+  };
+  const expenses = [selectedSettlement, earlierSettlement, laterExpense, earlierExpense];
+
+  const removal = removeTransactionAtIndex(expenses, 0);
+
+  assert.deepEqual(removal.removed, [selectedSettlement]);
+  assert.deepEqual(removal.expenses.map(({ id }) => id), [
+    'earlier-settlement',
+    'later-expense',
+    'earlier-expense',
+  ]);
+  assert.deepEqual(removal.expenses[1].settledMemberIds, ['Ayla']);
+  assert.deepEqual(removal.expenses[2].settledMemberIds, ['Ayla', 'Jacob']);
+  assert.deepEqual(
+    calculateFinancials(['Ayla', 'Jacob'], removal.expenses).balances,
+    { Ayla: 50, Jacob: -50 },
+  );
+});
+
+test('new settlement transaction IDs avoid collisions with existing room entries', () => {
+  const firstId = createSettlementTransactionId([], 123, 0.5);
+  const secondId = createSettlementTransactionId([{ id: firstId }], 123, 0.5);
+
+  assert.notEqual(firstId, secondId);
+  assert.equal(secondId, `${firstId}-1`);
+});
+
+test('multi-debtor suggestions retain creditor pairing order after a single transfer', () => {
+  const members = ['XB', 'Eri', 'Achi', 'Jacob', 'Ayla', 'Wil'];
+  const roomExpense = {
+    id: 'group-expense',
+    amount: 9736.95,
+    paidBy: '3 payers',
+    payers: [
+      { member: 'XB', amount: 4289.04 },
+      { member: 'Ayla', amount: 4551.28 },
+      { member: 'Wil', amount: 896.63 },
+    ],
+    splitWith: ['Achi', 'Jacob'],
+    splitShares: { Achi: 4942.21, Jacob: 4794.74 },
+  };
+  const payment = {
+    id: 'settlement-1',
+    amount: 4289.04,
+    paidBy: 'Achi',
+    payers: [{ member: 'Achi', amount: 4289.04 }],
+    splitWith: ['XB'],
+    splitShares: { XB: 4289.04 },
+    isSettlement: true,
+  };
+  const before = calculateFinancials(members, [roomExpense]);
+  const after = calculateFinancials(members, [payment, roomExpense]);
+
+  assert.deepEqual(before.settlements, [
+    { from: 'Achi', to: 'XB', amount: '4289.04' },
+    { from: 'Achi', to: 'Ayla', amount: '653.17' },
+    { from: 'Jacob', to: 'Ayla', amount: '3898.11' },
+    { from: 'Jacob', to: 'Wil', amount: '896.63' },
+  ]);
+  assert.deepEqual(after.settlements, [
+    { from: 'Achi', to: 'Ayla', amount: '653.17' },
+    { from: 'Jacob', to: 'Ayla', amount: '3898.11' },
+    { from: 'Jacob', to: 'Wil', amount: '896.63' },
+  ]);
+  assert.deepEqual(after.balances, {
+    XB: 0,
+    Eri: 0,
+    Achi: -653.17,
+    Jacob: -4794.74,
+    Ayla: 4551.28,
+    Wil: 896.63,
+  });
+  assert.deepEqual(
+    buildSettlementSuggestions(members, after.balances),
+    after.settlements,
+  );
+});
+
+test('sequential Jacob repayments do not reassign the previous Ayla payment to Wil', () => {
+  const members = ['XB', 'Eri', 'Achi', 'Jacob', 'Ayla', 'Wil'];
+  const baseExpense = {
+    id: 'group-expense',
+    amount: 9736.95,
+    paidBy: 'multiple payers',
+    payers: [
+      { member: 'XB', amount: 4289.04 },
+      { member: 'Ayla', amount: 4551.28 },
+      { member: 'Wil', amount: 896.63 },
+    ],
+    splitWith: ['Achi', 'Jacob'],
+    splitShares: { Achi: 4942.21, Jacob: 4794.74 },
+  };
+  const expense = {
+    ...baseExpense,
+    creditOwnerShares: initializeCreditOwnerShares(baseExpense),
+  };
+  const earlierTransfers = [
+    {
+      id: 'achi-xb',
+      amount: 4289.04,
+      paidBy: 'Achi',
+      payers: [{ member: 'Achi', amount: 4289.04 }],
+      splitWith: ['XB'],
+      splitShares: { XB: 4289.04 },
+      isSettlement: true,
+    },
+    {
+      id: 'achi-ayla',
+      amount: 653.17,
+      paidBy: 'Achi',
+      payers: [{ member: 'Achi', amount: 653.17 }],
+      splitWith: ['Ayla'],
+      splitShares: { Ayla: 653.17 },
+      isSettlement: true,
+    },
+    {
+      id: 'jacob-ayla',
+      amount: 3898.11,
+      paidBy: 'Jacob',
+      payers: [{ member: 'Jacob', amount: 3898.11 }],
+      splitWith: ['Ayla'],
+      splitShares: { Ayla: 3898.11 },
+      isSettlement: true,
+    },
+  ];
+  const beforeWilPayment = calculateFinancials(members, [expense, ...earlierTransfers]);
+  const normalizeZeroBalances = (balances) => Object.fromEntries(
+    Object.entries(balances).map(([member, balance]) => [member, Object.is(balance, -0) ? 0 : balance]),
+  );
+
+  assert.deepEqual(normalizeZeroBalances(beforeWilPayment.balances), {
+    XB: 0,
+    Eri: 0,
+    Achi: 0,
+    Jacob: -896.63,
+    Ayla: 0,
+    Wil: 896.63,
+  });
+  assert.equal(shouldConsolidateFullRepayment(
+    [expense, ...earlierTransfers],
+    beforeWilPayment,
+    'Jacob',
+    'Wil',
+    896.63,
+  ), false);
+
+  const finalTransfer = {
+    id: 'jacob-wil',
+    amount: 896.63,
+    paidBy: 'Jacob',
+    payers: [{ member: 'Jacob', amount: 896.63 }],
+    splitWith: ['Wil'],
+    splitShares: { Wil: 896.63 },
+    isSettlement: true,
+  };
+  const afterWilPayment = calculateFinancials(
+    members,
+    [finalTransfer, expense, ...earlierTransfers],
+  );
+
+  assert.deepEqual(normalizeZeroBalances(afterWilPayment.balances), {
+    XB: 0,
+    Eri: 0,
+    Achi: 0,
+    Jacob: 0,
+    Ayla: 0,
+    Wil: 0,
+  });
+  assert.deepEqual(afterWilPayment.settlements, []);
+});
+
+test('deleting a settlement refreshes overview bars and pending totals without changing expense totals', () => {
+  const members = ['A', 'B'];
+  const expense = {
+    ...sharedExpense(['A']),
+    amount: 100,
+  };
+  const settlement = {
+    id: 'partial-settlement',
+    amount: 20,
+    paidBy: 'B',
+    payers: [{ member: 'B', amount: 20 }],
+    splitWith: ['A'],
+    splitShares: { A: 20 },
+    isSettlement: true,
+  };
+  const withSettlement = [settlement, expense];
+  const activeFinancials = calculateFinancials(members, withSettlement);
+  const removed = removeTransactionAtIndex(withSettlement, 0);
+  const deletedFinancials = calculateFinancials(members, removed.expenses);
+  const overviewBeforeDelete = buildOverviewMetrics({
+    members,
+    expenses: withSettlement,
+    balances: activeFinancials.balances,
+    totalPaid: activeFinancials.totalPaid,
+    totalShare: activeFinancials.totalShare,
+    settlements: activeFinancials.settlements,
+    currentUser: 'B',
+  });
+  const overviewAfterDelete = buildOverviewMetrics({
+    members,
+    expenses: removed.expenses,
+    balances: deletedFinancials.balances,
+    totalPaid: deletedFinancials.totalPaid,
+    totalShare: deletedFinancials.totalShare,
+    settlements: deletedFinancials.settlements,
+    currentUser: 'B',
+  });
+
+  assert.deepEqual(
+    overviewBeforeDelete.chartRows.map(({ name, settled }) => ({ name, settled })),
+    [{ name: 'B', settled: 20 }, { name: 'A', settled: 20 }],
+  );
+  assert.deepEqual(
+    overviewAfterDelete.chartRows.map(({ name, settled }) => ({ name, settled })),
+    [{ name: 'B', settled: 0 }, { name: 'A', settled: 0 }],
+  );
+  assert.equal(overviewBeforeDelete.pendingTotal, 30);
+  assert.equal(overviewAfterDelete.pendingTotal, 50);
+  assert.equal(overviewAfterDelete.receivableTotal, 0);
+  assert.equal(overviewAfterDelete.currentUserShare, 50);
+  assert.equal(overviewAfterDelete.currentUserSpent, 0);
+  assert.equal(overviewAfterDelete.totalExpenses, 100);
+  assert.deepEqual(
+    [
+      overviewBeforeDelete.currentUserShare,
+      overviewBeforeDelete.currentUserSpent,
+      overviewBeforeDelete.totalExpenses,
+    ],
+    [
+      overviewAfterDelete.currentUserShare,
+      overviewAfterDelete.currentUserSpent,
+      overviewAfterDelete.totalExpenses,
+    ],
+  );
 });
 
 test('net cash flow counts receipts and payments, not upfront spending or internal offsets', () => {

@@ -315,7 +315,7 @@ export default function TransactionList({
     printWindow.document.close();
   };
 
-  const actionsFor = (expense) => {
+  const actionsFor = (expense, rowKey) => {
     const participants = [...new Set(expense.splitWith || [])];
     const settledIds = getSettledMemberIds(expense, expenses);
     const settledMembers = new Set(settledIds);
@@ -355,9 +355,7 @@ export default function TransactionList({
       setMobileMenuExpenseId(null);
       action();
     };
-    const visibleExpenseIndex = visibleExpenses.findIndex(
-      (visibleExpense) => String(visibleExpense.id) === String(expense.id),
-    );
+    const visibleExpenseIndex = Number(rowKey.slice(rowKey.lastIndexOf(':') + 1));
     const opensMenuAbove = visibleExpenseIndex >= visibleExpenses.length - 3;
     const moreActionsMenu = (
       <div
@@ -372,7 +370,7 @@ export default function TransactionList({
             <Pencil className="h-4 w-4" /> Edit
           </button>
         )}
-        <button type="button" role="menuitem" onClick={() => closeMenu(() => onDelete(expense.id))} className="action-menu-danger flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-[#be123c]">
+        <button type="button" role="menuitem" onClick={() => closeMenu(() => onDelete(expense))} className="action-menu-danger flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-[#be123c]">
           <Trash2 className="h-4 w-4" /> Delete
         </button>
       </div>
@@ -394,15 +392,15 @@ export default function TransactionList({
           <div className="relative">
             <button
               type="button"
-              onClick={() => setMobileMenuExpenseId((current) => String(current) === String(expense.id) ? null : expense.id)}
+              onClick={() => setMobileMenuExpenseId((current) => current === rowKey ? null : rowKey)}
               aria-label={`More actions for ${expense.desc || 'transaction'}`}
-              aria-expanded={String(mobileMenuExpenseId) === String(expense.id)}
+              aria-expanded={mobileMenuExpenseId === rowKey}
               title="More actions"
               className="action-menu-hover inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[#64748b] hover:text-[#0f172a]"
             >
               <MoreHorizontal className="h-4 w-4" />
             </button>
-            {String(mobileMenuExpenseId) === String(expense.id) && moreActionsMenu}
+            {mobileMenuExpenseId === rowKey && moreActionsMenu}
           </div>
         </div>
         <div className="relative flex items-center gap-1 md:hidden">
@@ -418,15 +416,15 @@ export default function TransactionList({
           {settlementControl}
           <button
             type="button"
-            onClick={() => setMobileMenuExpenseId((current) => String(current) === String(expense.id) ? null : expense.id)}
+            onClick={() => setMobileMenuExpenseId((current) => current === rowKey ? null : rowKey)}
             aria-label={`More actions for ${expense.desc || 'transaction'}`}
-            aria-expanded={String(mobileMenuExpenseId) === String(expense.id)}
+            aria-expanded={mobileMenuExpenseId === rowKey}
             title="More actions"
             className="action-menu-hover inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-lg text-[#64748b] hover:text-[#0f172a]"
           >
             <MoreHorizontal className="h-5 w-5" />
           </button>
-          {String(mobileMenuExpenseId) === String(expense.id) && moreActionsMenu}
+          {mobileMenuExpenseId === rowKey && moreActionsMenu}
         </div>
       </>
     );
@@ -631,13 +629,14 @@ export default function TransactionList({
                 </div>
               </div>
               <div role="rowgroup">
-                  {visibleExpenses.map((expense) => {
+                  {visibleExpenses.map((expense, index) => {
+                  const rowKey = `${String(expense.id)}:${index}`;
                   const settled = isExpenseSettled(expense);
                   const fullDate = formatDate(expense.datetime);
                   return (
                   <div
                     role="row"
-                    key={expense.id}
+                    key={rowKey}
                     className={`transaction-grid-row align-center border-b border-[#e2e8f0] bg-white transition hover:bg-[#faf9f6] ${settled ? 'text-[#64748b]' : ''} ${editingExpenseId === expense.id ? 'ring-1 ring-inset ring-[#0f766e]' : ''}`}
                   >
                     <div role="cell" title={fullDate || undefined} className="min-w-0 py-2.5 text-[#64748b]">{formatCompactDate(expense.datetime) || '—'}</div>
@@ -655,7 +654,7 @@ export default function TransactionList({
                       </div>
                     </div>
                     <div role="cell" className={`transaction-grid-amount py-2.5 font-bold ${settled ? 'text-[#64748b]' : 'text-[#0f172a]'}`}>{formatAmount(expense.amount)}</div>
-                    <div role="cell" className="min-w-0 py-2"><div className="flex justify-end">{actionsFor(expense)}</div></div>
+                    <div role="cell" className="min-w-0 py-2"><div className="flex justify-end">{actionsFor(expense, rowKey)}</div></div>
                   </div>
                   );
                 })}
@@ -663,10 +662,11 @@ export default function TransactionList({
             </div>
           </div>
           <div className="transaction-mobile-list divide-y divide-[#e2e8f0] md:hidden">
-            {visibleExpenses.map((expense) => {
+            {visibleExpenses.map((expense, index) => {
+              const rowKey = `${String(expense.id)}:${index}`;
               const settled = isExpenseSettled(expense);
               return (
-                <article key={expense.id} className={`bg-white px-3 py-2.5 ${settled ? 'text-[#64748b]' : ''} ${editingExpenseId === expense.id ? 'ring-1 ring-inset ring-[#0f766e]' : ''}`}>
+                <article key={rowKey} className={`bg-white px-3 py-2.5 ${settled ? 'text-[#64748b]' : ''} ${editingExpenseId === expense.id ? 'ring-1 ring-inset ring-[#0f766e]' : ''}`}>
                   <div className="flex min-w-0 items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <p className={`flex min-w-0 text-sm font-semibold leading-5 ${settled ? 'text-[#64748b]' : 'text-[#0f172a]'}`} title={expense.desc}>
@@ -683,7 +683,7 @@ export default function TransactionList({
                       <span aria-hidden="true" className="shrink-0 text-[#94a3b8]">→</span>
                       <div className="min-w-0 max-w-full">{renderSplitMembers(expense)}</div>
                     </div>
-                    {actionsFor(expense)}
+                    {actionsFor(expense, rowKey)}
                   </div>
                 </article>
               );

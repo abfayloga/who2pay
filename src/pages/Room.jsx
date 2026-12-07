@@ -18,12 +18,14 @@ import {
   calculateFinancials,
   createPayerCreditTransfer,
   createSettlementOffsets,
+  createSettlementTransactionId,
   getCreditOwnerShares,
   getSettledMemberIds,
   getTransferSettledExpenseIds,
   initializeCreditOwnerShares,
+  removeTransactionAtIndex,
   reassignUnsettledPayerCredits,
-  undoTransferSettlement,
+  shouldConsolidateFullRepayment,
 } from '../utils/settlement';
 import { getRoomData, normalizeRoomData, saveRoomData } from '../utils/storage';
 import { supabase } from '../utils/supabase';
@@ -384,51 +386,56 @@ export default function Room() {
     return saved;
   };
 
-  const handleRemoveExpense = async (id) => {
+  const handleRemoveExpense = async (transaction) => {
     const currentRoom = roomRef.current;
     if (!currentRoom) return;
-    if ((currentRoom.expenses || []).some((entry) => entry.isSettlement && String(entry.sourceExpenseId) === String(id))) {
+    const currentExpenses = currentRoom.expenses || [];
+    let transactionIndex = currentExpenses.indexOf(transaction);
+    if (transactionIndex === -1) {
+      const matchingIndexes = currentExpenses.reduce((indexes, expense, index) => {
+        if (String(expense.id) === String(transaction.id)) indexes.push(index);
+        return indexes;
+      }, []);
+      if (matchingIndexes.length !== 1) {
+        window.alert('This transaction changed. Refresh the room and try again.');
+        return;
+      }
+      [transactionIndex] = matchingIndexes;
+      transaction = currentExpenses[transactionIndex];
+    }
+    if (currentExpenses.some((entry) => entry.isSettlement && String(entry.sourceExpenseId) === String(transaction.id))) {
       window.alert('Remove the linked settlement records before deleting this expense.');
       return;
     }
     if (!window.confirm('Delete this transaction? You can undo this for a short time.')) return;
-    const removed = (currentRoom.expenses || []).filter((expense) => (
-      String(expense.id) === String(id)
-      || String(expense.sourceTransferId) === String(id)
-    ));
-    const deletedTransaction = removed.find((expense) => String(expense.id) === String(id)) || removed[0];
-    const removedSettlement = removed.find((expense) => String(expense.id) === String(id) && expense.isSettlement);
+    const removal = removeTransactionAtIndex(currentExpenses, transactionIndex);
+    if (!removal) return;
+    const { removed, expenses } = removal;
+    const deletedTransaction = transaction;
+    const removedSettlement = transaction.isSettlement ? transaction : null;
     const settledExpenseIds = removedSettlement
-      ? getTransferSettledExpenseIds(removedSettlement, currentRoom.expenses || [])
+      ? getTransferSettledExpenseIds(removedSettlement, currentExpenses)
       : [];
     const settlementSnapshot = captureSettlementFields(
-      currentRoom.expenses || [],
+      currentExpenses,
       (expense) => settledExpenseIds.some((settledId) => String(settledId) === String(expense.id)),
     );
-    const removedIds = new Set(removed.map((expense) => String(expense.id)));
-    const expensesWithoutDeleted = (currentRoom.expenses || []).filter((expense) => !removedIds.has(String(expense.id)));
-    const expenses = removedSettlement
-      ? undoTransferSettlement(currentRoom.expenses || [], removedSettlement)
-        .filter((expense) => !removedIds.has(String(expense.id)))
-      : expensesWithoutDeleted;
     const nextRoom = withActivity({
       ...currentRoom,
       expenses,
     }, 'deleted', `Deleted "${deletedTransaction?.desc || 'transaction'}"`);
     if (!(await save(nextRoom))) return;
-    if (editingExpenseId === id) {
+    if (editingExpenseId === transaction.id) {
       setEditingExpenseId(null);
       setExpenseFormOpen(false);
     }
     showUndoToast('Transaction deleted.', async () => {
       const latestRoom = roomRef.current;
       if (!latestRoom || !removed.length) return false;
-      const existingIds = new Set((latestRoom.expenses || []).map((expense) => String(expense.id)));
-      const restored = removed.filter((expense) => !existingIds.has(String(expense.id)));
       const undoRoom = withActivity({
         ...latestRoom,
         expenses: restoreSettlementFields(
-          [...restored, ...(latestRoom.expenses || [])],
+          [...removed, ...(latestRoom.expenses || [])],
           settlementSnapshot,
         ),
       }, 'undo', `Restored "${deletedTransaction?.desc || 'transaction'}"`);
@@ -594,21 +601,13 @@ export default function Room() {
     }
     const currentExpenses = currentRoom.expenses || [];
     const currentFinancials = calculateFinancials(currentRoom.members, currentExpenses);
-    const remainingDebt = Math.max(0, -(Number(currentFinancials.balances[from]) || 0));
-    const settlesFullRepayment = currentFinancials.settlements.some((suggestion) => (
-      suggestion.from === from
-      && suggestion.to === to
-      && Math.abs(Number(suggestion.amount) - remainingDebt) < 0.01
-    ));
     const affectedExpenses = currentExpenses.filter((expense) => (
       !expense.isSettlement
       && (expense.splitWith || []).includes(from)
       && !getSettledMemberIds(expense, currentExpenses).includes(from)
     ));
     const settlesFullDebt = affectedExpenses.length > 0
-      && settlesFullRepayment
-      && remainingDebt > 0.01
-      && Math.abs(rounded - remainingDebt) < 0.01;
+      && shouldConsolidateFullRepayment(currentExpenses, currentFinancials, from, to, rounded);
     const formatted = formatCurrency(rounded, currentRoom.currency);
     const confirmation = from === currentUser || to === currentUser
       ? `Record ${from} paying ${formatted} to ${to}?${settlesFullDebt ? ` This also settles ${from}'s outstanding transaction shares.` : ' This updates shared balances only.'}`
@@ -666,7 +665,7 @@ export default function Room() {
       return expense;
     });
     const entry = {
-      id: Date.now(),
+      id: createSettlementTransactionId(currentExpenses),
       desc: note || `Settlement: ${from} → ${to}`,
       amount: rounded,
       paidBy: from,
@@ -901,7 +900,6 @@ export default function Room() {
             balances={financials.balances}
             totalPaid={financials.totalPaid}
             totalShare={financials.totalShare}
-            netCashFlow={financials.netCashFlow}
             colors={colors}
             currentUser={currentUser}
             settlements={financials.settlements}
